@@ -7,9 +7,9 @@ namespace TiaOpennessMcp.Tools;
 public static class ProjectTools
 {
     [McpServerTool, Description(
-        "Opens a TIA Portal project from a .ap20 file path. Launches TIA Portal in visible UI mode " +
+        "Opens a TIA Portal project from a .ap19 file path. Launches TIA Portal in visible UI mode " +
         "if it isn't already running. Must be called before any block operations.")]
-    public static string OpenProject(TiaSession session, [Description("Full path to the .ap20 project file")] string path)
+    public static string OpenProject(TiaSession session, [Description("Full path to the .ap19 project file")] string path)
     {
         try
         {
@@ -73,8 +73,16 @@ public static class ProjectTools
     [McpServerTool, Description("Saves the currently open TIA Portal project.")]
     public static string SaveProject(TiaSession session)
     {
-        session.SaveProject();
-        return "Project saved.";
+        try
+        {
+            session.SaveProject();
+            return "Project saved.";
+        }
+        catch (Exception ex)
+        {
+            return $"ERROR: {ex.GetType().Name}: {ex.Message}" +
+                   (ex.InnerException != null ? $" | Inner: {ex.InnerException.Message}" : "");
+        }
     }
 
     [McpServerTool, Description(
@@ -138,7 +146,15 @@ public static class ProjectTools
     [McpServerTool, Description("Closes the currently open project in TIA Portal (the project is closed in the UI too). Use detach_project to only disconnect.")]
     public static string CloseProject(TiaSession session)
     {
-        session.CloseProject();
-        return "Project closed.";
+        try
+        {
+            session.CloseProject();
+            return "Project closed.";
+        }
+        catch (Exception ex)
+        {
+            return $"ERROR: {ex.GetType().Name}: {ex.Message}" +
+                   (ex.InnerException != null ? $" | Inner: {ex.InnerException.Message}" : "");
+        }
     }
 }

@@ -20,8 +20,40 @@ public class TiaSession
     public bool IsPortalOpen => _portal != null;
     public bool IsProjectOpen => _project != null;
     public int? ProcessId => _processId;
-    public Project Project => _project ?? throw new InvalidOperationException(
+    public Project Project => _project ?? AutoAttachOpenProject() ?? throw new InvalidOperationException(
         "No project is attached. Call attach_project or open_project first.");
+
+    /// <summary>
+    /// Connecting to a portal (e.g. via list_tia_instances or after a server restart) does not select its project,
+    /// which left tools failing with "No project is attached" while a project was open. If exactly one TIA Portal
+    /// instance is running, or one is already connected, pick up the project it has open. Returns null otherwise.
+    /// </summary>
+    private Project? AutoAttachOpenProject()
+    {
+        lock (_sync)
+        {
+            if (_project != null) return _project;
+            try
+            {
+                if (_portal == null)
+                {
+                    var running = TiaPortal.GetProcesses();
+                    if (running.Count != 1) return null;
+                    Connect(running[0].Attach(), running[0].Id);
+                }
+                foreach (Project p in _portal!.Projects)
+                {
+                    _project = p;
+                    return _project;
+                }
+            }
+            catch
+            {
+                // Fall through to the normal "No project is attached" message.
+            }
+            return null;
+        }
+    }
 
     /// <summary>
     /// Snapshot of every running TIA Portal instance of this Openness version.

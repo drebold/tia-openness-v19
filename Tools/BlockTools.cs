@@ -19,10 +19,17 @@ public static class BlockTools
         "current programming language (e.g. LAD, FBD, SCL). Recurses into subfolders.")]
     public static string ListBlocks(TiaSession session, [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null)
     {
-        var plc = FindPlcSoftware(session.Project, plcName);
-        var lines = new List<string>();
-        CollectBlocks(plc.BlockGroup, "", lines);
-        return lines.Count == 0 ? "No blocks found." : string.Join("\n", lines);
+        try
+        {
+            var plc = FindPlcSoftware(session.Project, plcName);
+            var lines = new List<string>();
+            CollectBlocks(plc.BlockGroup, "", lines);
+            return lines.Count == 0 ? "No blocks found." : string.Join("\n", lines);
+        }
+        catch (Exception ex)
+        {
+            return ErrorText(ex);
+        }
     }
 
     private static void CollectBlocks(PlcBlockGroup group, string path, List<string> lines)
@@ -81,6 +88,10 @@ public static class BlockTools
             var plc = FindPlcSoftware(session.Project, plcName);
             var block = FindBlock(plc.BlockGroup, blockName)
                 ?? throw new InvalidOperationException($"Block '{blockName}' not found.");
+
+            if (block.ProgrammingLanguage == ProgrammingLanguage.SCL)
+                return $"'{blockName}' is already an SCL block, so there is nothing to convert. " +
+                       "Use export_block_xml to read its source, or create_scl_block to write a new one.";
 
             // TIA refuses to export an inconsistent block ("Inconsistent blocks ... cannot be exported"), e.g. one
             // just imported or edited. Compile it first; if that fails, report the compiler errors instead.
@@ -155,6 +166,18 @@ public static class BlockTools
         [Description("Full SCL source, e.g. 'FUNCTION \"FC1_SCL\" : Void\\nBEGIN\\n  ...\\nEND_FUNCTION'")] string sclSource,
         [Description("Optional PLC device name")] string? plcName = null,
         [Description("Optional block folder path, e.g. 'Motors/Cabinet1'. Missing folders are created. Omit for the program's root block folder")] string? folder = null)
+    {
+        try
+        {
+            return CreateSclBlockCore(session, blockName, sclSource, plcName, folder);
+        }
+        catch (Exception ex)
+        {
+            return ErrorText(ex);
+        }
+    }
+
+    private static string CreateSclBlockCore(TiaSession session, string blockName, string sclSource, string? plcName, string? folder)
     {
         var plc = FindPlcSoftware(session.Project, plcName);
 
@@ -283,18 +306,25 @@ public static class BlockTools
         "Compiles a single block and returns the compiler's Success/error state and any messages.")]
     public static string CompileBlock(TiaSession session, [Description("Name of the block to compile")] string blockName, [Description("Optional PLC device name")] string? plcName = null)
     {
-        var plc = FindPlcSoftware(session.Project, plcName);
-        var block = FindBlock(plc.BlockGroup, blockName)
-            ?? throw new InvalidOperationException($"Block '{blockName}' not found.");
+        try
+        {
+            var plc = FindPlcSoftware(session.Project, plcName);
+            var block = FindBlock(plc.BlockGroup, blockName)
+                ?? throw new InvalidOperationException($"Block '{blockName}' not found.");
 
-        var compilable = block.GetService<Siemens.Engineering.Compiler.ICompilable>()
-            ?? throw new InvalidOperationException($"Block '{blockName}' does not support compilation.");
+            var compilable = block.GetService<Siemens.Engineering.Compiler.ICompilable>()
+                ?? throw new InvalidOperationException($"Block '{blockName}' does not support compilation.");
 
-        var result = compilable.Compile();
+            var result = compilable.Compile();
 
-        var lines = new List<string> { $"Compile result: {result.State} ({result.ErrorCount} errors, {result.WarningCount} warnings)." };
-        AppendCompilerMessages(result.Messages, lines, "  ");
-        return string.Join("\n", lines);
+            var lines = new List<string> { $"Compile result: {result.State} ({result.ErrorCount} errors, {result.WarningCount} warnings)." };
+            AppendCompilerMessages(result.Messages, lines, "  ");
+            return string.Join("\n", lines);
+        }
+        catch (Exception ex)
+        {
+            return ErrorText(ex);
+        }
     }
 
     [McpServerTool, Description(
