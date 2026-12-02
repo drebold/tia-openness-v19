@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Siemens.Engineering;
 using Siemens.Engineering.HW;
 using Siemens.Engineering.HW.Features;
@@ -169,6 +170,80 @@ internal static class PlcLookup
             if (table != null) return table;
         }
         return null;
+    }
+
+    /// <summary>
+    /// V19 Openness has no writable Name on PlcTagTable / PlcTag (set_Name and SetAttribute("Name") both throw
+    /// EngineeringNotSupportedException), so a rename goes through SimaticML: export the table, patch the names,
+    /// re-import. A table rename deletes the old table first (tag names are unique per PLC, so both cannot exist)
+    /// and restores it from the backup export if the import fails. Tag renames re-import over the same table.
+    /// Blocks that refer to a renamed tag by name are NOT updated by Openness.
+    /// </summary>
+    internal static PlcTagTable RewriteTagTable(PlcTagTable table, string? newTableName,
+        IDictionary<string, string>? tagRenames)
+    {
+        var group = table.Parent as PlcTagTableGroup
+                    ?? throw new InvalidOperationException("Cannot find the folder that holds this tag table.");
+        if (newTableName != null && table.IsDefault)
+            throw new InvalidOperationException("The default tag table cannot be renamed (it cannot be deleted and re-imported).");
+
+        var dir = Path.Combine(Path.GetTempPath(), "tia-openness-export");
+        Directory.CreateDirectory(dir);
+        var id = Guid.NewGuid().ToString("N");
+        var original = new FileInfo(Path.Combine(dir, $"rename-backup-{id}.xml"));
+        var patched = new FileInfo(Path.Combine(dir, $"rename-patched-{id}.xml"));
+
+        table.Export(original, ExportOptions.WithDefaults);
+        var doc = XDocument.Load(original.FullName);
+        // The export's root is <Document>; the table is its SW.Tags.PlcTagTable child.
+        var root = doc.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "SW.Tags.PlcTagTable")
+                   ?? throw new InvalidOperationException("Exported XML has no SW.Tags.PlcTagTable element.");
+
+        XElement? Child(XElement? parent, string localName) =>
+            parent?.Elements().FirstOrDefault(e => e.Name.LocalName == localName);
+
+        if (newTableName != null)
+            (Child(Child(root, "AttributeList"), "Name")
+             ?? throw new InvalidOperationException("Tag table name not found in exported XML.")).Value = newTableName;
+
+        if (tagRenames != null)
+        {
+            var tags = Child(root, "ObjectList")?.Elements().Where(e => e.Name.LocalName == "SW.Tags.PlcTag") ?? Enumerable.Empty<XElement>();
+            var pending = new HashSet<string>(tagRenames.Keys);
+            foreach (var tag in tags)
+            {
+                var nameEl = Child(Child(tag, "AttributeList"), "Name");
+                if (nameEl != null && tagRenames.TryGetValue(nameEl.Value, out var renamed))
+                {
+                    pending.Remove(nameEl.Value);
+                    nameEl.Value = renamed;
+                }
+            }
+            if (pending.Count > 0)
+                throw new InvalidOperationException($"Tag(s) not found in exported XML: {string.Join(", ", pending)}.");
+        }
+        doc.Save(patched.FullName);
+
+        var deleteFirst = newTableName != null;
+        if (deleteFirst) table.Delete();
+        try
+        {
+            var imported = group.TagTables.Import(patched, deleteFirst ? ImportOptions.None : ImportOptions.Override);
+            return imported.FirstOrDefault() ?? throw new InvalidOperationException("Import returned no tag table.");
+        }
+        catch
+        {
+            if (deleteFirst)
+            {
+                try { group.TagTables.Import(original, ImportOptions.None); }
+                catch (Exception restoreEx)
+                {
+                    throw new InvalidOperationException(
+                        $"Import failed and the original table could not be restored ({restoreEx.Message}). Backup: {original.FullName}");
+                }
+            }
+            throw;
+        }
     }
 
     internal static PlcTagTable RequireTagTable(PlcSoftware plc, string name) =>

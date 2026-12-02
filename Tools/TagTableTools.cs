@@ -49,7 +49,9 @@ public static class TagTableTools
     }
 
     [McpServerTool, Description(
-        "Renames a PLC tag table. Tags keep their names, so blocks are not affected.")]
+        "Renames a PLC tag table. Tags keep their names, so blocks are not affected. Openness V19 cannot set the name " +
+        "directly, so the table is exported, deleted and re-imported under the new name (restored if that fails). " +
+        "The default tag table cannot be renamed.")]
     public static string RenameTagTable(
         TiaSession session,
         [Description("Current name of the tag table (may be inside a folder)")] string tableName,
@@ -60,8 +62,8 @@ public static class TagTableTools
         {
             var plc = FindPlcSoftware(session.Project, plcName);
             var table = RequireTagTable(plc, tableName);
-            table.SetAttribute("Name", newName); // V19: PlcTagTable.Name is read-only
-            return $"OK: renamed tag table '{tableName}' to '{table.Name}'.";
+            var renamed = RewriteTagTable(table, newName, null); // V19: PlcTagTable.Name is read-only
+            return $"OK: renamed tag table '{tableName}' to '{renamed.Name}'.";
         }
         catch (Exception ex)
         {

@@ -155,7 +155,9 @@ public static class TagTools
         "(the project's editing language), comment.<culture> (e.g. comment.de-DE), type, address, hmiAccessible, " +
         "hmiVisible, hmiWritable (true/false). Fields you leave out are unchanged; 'comment=' clears the comment. " +
         "Values cannot contain '|'. Changing type or address can break blocks that use the tag, as in the TIA editor. " +
-        "Renames are applied after the other fields. Returns one result line per tag listing what was applied and " +
+        "Renames are applied after the other fields. Openness V19 cannot set a tag name directly, so a rename " +
+        "re-imports the tag's whole table from edited XML; blocks that refer to the old name are NOT updated " +
+        "(check get_cross_references first). Returns one result line per tag listing what was applied and " +
         "what failed, so one bad field doesn't stop the rest.")]
     public static string EditTags(
         TiaSession session,
@@ -218,6 +220,7 @@ public static class TagTools
 
         var applied = new List<string>();
         var failed = new List<string>();
+        string? newName = null;
         // Rename last, so a failed rename leaves the other changes reported under the name the caller used.
         foreach (var field in fields.OrderBy(f => f.Key == "name" ? 1 : 0))
         {
@@ -225,7 +228,14 @@ public static class TagTools
             {
                 switch (field.Key)
                 {
-                    case "name": tag.SetAttribute("Name", field.Value); break; // V19: PlcTag.Name is read-only
+                    case "name":
+                        // V19: PlcTag.Name is read-only; rewrite the table via XML.
+                        if (tag.Parent is not PlcTagTable parentTable)
+                            throw new InvalidOperationException("Cannot find the tag's table.");
+                        RewriteTagTable(parentTable, null,
+                            new Dictionary<string, string> { [tag.Name] = field.Value });
+                        newName = field.Value;
+                        break;
                     case "type": tag.DataTypeName = field.Value; break;
                     case "address": tag.LogicalAddress = field.Value; break;
                     case "hmiaccessible": tag.ExternalAccessible = bool.Parse(field.Value); break;
@@ -243,7 +253,8 @@ public static class TagTools
             }
         }
 
-        var label = applied.Contains("name") ? $"{tagName} -> {tag.Name}" : tagName;
+        // The tag object is stale after a rename (its table was re-imported), so use the name we wrote.
+        var label = applied.Contains("name") ? $"{tagName} -> {newName}" : tagName;
         if (failed.Count == 0)
             return $"OK: {label} ({string.Join(", ", applied)})";
         var done = applied.Count > 0 ? $"applied {string.Join(", ", applied)}; " : "";
