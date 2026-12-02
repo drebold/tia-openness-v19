@@ -1,0 +1,131 @@
+---
+name: openness-lookup
+description: Checks whether TIA Portal Openness (Siemens.Engineering API) can do a given thing, by searching the Openness manual PDF, the XML API docs and the Openness DLLs themselves. Use this whenever someone asks "can Openness do X", "is there an API for X", "how would the MCP do X", before adding or changing a tia-openness MCP tool, or when an existing tool is missing a feature (move tags, rename, copy, import/export, set an attribute, read a property, compile, go online, etc.). Use it even if the user just asks whether a tool "could" be built for some TIA Portal operation; don't answer from memory, because the API changes between TIA versions.
+---
+
+# Openness lookup
+
+Answers one question: **can TIA Portal Openness do this, and how?** The answer
+has to come from evidence in this TIA version's docs and DLLs, not memory.
+Openness changes a lot between versions (V21 split `Siemens.Engineering.dll`
+into modular assemblies, for example), so a remembered method may not exist.
+
+## Sources, and how far to trust each
+
+| Source | What it is | Trust |
+|---|---|---|
+| Openness DLLs (`Inspect-Openness.ps1`) | The installed public API, via reflection | Ground truth for what exists and its exact signature |
+| XML doc files next to the DLLs (`search_docs.py --source xml`) | One entry per public type/member, with a one-line summary | Complete list of members, searchable by meaning; summaries are terse |
+| Manual PDF(s) (`search_docs.py --source pdf`) | Siemens' Openness manual: concepts, code samples, restrictions | Best for *how* and *caveats*, but **only partly present** (see below) |
+
+The DLL folder is found automatically (newest `C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48`).
+Override with `TIA_OPENNESS_API_DIR`. PDFs default to every `*.pdf` in
+`C:\dev\TiaOpennessMcp` except README.pdf; override with `TIA_OPENNESS_PDF`
+(file, folder or glob).
+
+**The PDF is partial.** Its table of contents lists the whole manual, but the
+body currently has only chapters 1.1–1.4 (object model, general functions,
+projects, Teamcenter). The search prints TOC hits flagged `NOT IN PDF` when the
+section exists in the manual but its pages aren't loaded. A flagged hit still
+tells you Siemens documents that feature. Name the section in your answer so
+the user can look it up at docs.tia.siemens.cloud. Don't treat a missing PDF
+section as evidence that the API is missing.
+
+## Workflow
+
+Scripts are in `scripts/` next to this file. Run them from any folder.
+
+1. **Turn the request into Openness vocabulary.** Openness models everything as
+   objects (`PlcTag`, `PlcTagTable`, `PlcBlock`, `Device`, `DeviceItem`),
+   *compositions* (collections such as `PlcTagComposition`, which usually have
+   `Create`, `Find`, `Import`, `CreateFrom`), *services* reached with
+   `GetService<T>()` (types often end in `Provider`, `Service` or `Feature`),
+   and *attributes* reached with `GetAttribute("Name")`. Pick 2–4 likely terms:
+   the object name, the verb (`Move`, `Copy`, `Rename`, `Import`, `Export`,
+   `Compile`, `Download`), and synonyms (`Relocate`, `Transfer`, `Assign`).
+
+2. **Search the docs** (PDF and XML together):
+   ```
+   python scripts/search_docs.py "tag table" move
+   python scripts/search_docs.py --source xml --names-only PlcTagComposition
+   python scripts/search_docs.py --source pdf --all-terms transaction rollback
+   python scripts/search_docs.py --pdf "<one pdf>" --page 81    # read a page in full
+   ```
+   Terms are case-insensitive substrings, so a dotted name like
+   `PlcTagComposition.Import` works as one term, and short verbs hit inside
+   other words ("move" matches "Remove"). Add `--word` to match only at word or
+   CamelCase starts. Only the top 15 hits per source are shown; raise `--limit`
+   if the member you expect isn't there. Quote a phrase. Search attribute and
+   member names in their API form (`AutoNumber`, `CompileDate`), not as spaced
+   English ("compile date"): the PDF tables and the XML use the API names.
+   Use `--names-only` when summary text floods the XML results, and add a
+   trailing dot (`PlcBlock.`) to get only that type's own members. When the
+   body hits look promising, read the full page with `--page`, since snippets
+   cut off code samples. PDF tables come out with cells broken across lines
+   and often run over a page boundary, so read the next page too when a table
+   stops mid-row.
+
+   If you already know the type (`PlcBlock`, `PlcTag`, `DeviceItem`), skip
+   straight to step 3's `-Type`, which is faster than searching for it.
+   For block, DB and UDT attributes, PDF section 1.2.23 "Setting attributes of
+   Blocks, DBs & UDTs" has a table of which attributes are readable and
+   writable through the API.
+
+3. **Confirm in the DLLs**, which is required before saying "available":
+   ```
+   powershell -NoProfile -File scripts/Inspect-Openness.ps1 -Type PlcTagComposition
+   powershell -NoProfile -File scripts/Inspect-Openness.ps1 -Search 'Move|Copy' -Namespace Siemens.Engineering.SW
+   ```
+   `-Type` lists every public member with its signature (`-IncludeInherited` adds
+   base-class members). Give several types at once (`-Type PlcTag,PlcTagComposition`)
+   because each call reloads the DLLs. `-Search` is a regex over type and member names. It has
+   to run in Windows PowerShell 5.1 (`powershell.exe`), because the DLLs target
+   .NET Framework 4.8. Loading takes about 10 s.
+
+4. **Look for indirect routes** when there's no direct method. Most "missing"
+   features can be built from parts. Check these before saying "not available":
+   - Export the object to SimaticML (`Export(FileInfo, ExportOptions)`) and
+     `Import` it under the new parent. This is the usual way to move or
+     duplicate tags, blocks and types. For a move, mind the order: names that
+     are unique per PLC (tags, blocks, UDTs) clash if you import while the
+     original exists, so export, then `Delete`, then import, and keep the
+     exported file to re-import into the old place if the import throws.
+   - Master copies: `CreateFrom(MasterCopy)` via the project library. The MCP's
+     `move_device_to_folder` uses this route.
+   - A service on the object: run `Inspect-Openness.ps1 -Search 'Provider|Service'
+     -Namespace <ns>`.
+   - Dynamic attributes and actions. `GetAttribute` / `SetAttribute` and
+     `Invoke` reach things the typed API doesn't show, but their names exist
+     only at runtime (`GetAttributeInfos()`, `GetInvocationInfos()`), so the DLL
+     can't prove them. PDF section 1.2.22 "Self-description support" covers
+     this. If the answer depends on one, say it needs a runtime check against
+     an open project.
+
+5. **Check whether the MCP already does it.** If the question is about this
+   MCP, grep `C:\dev\TiaOpennessMcp\Tools\*.cs` for the API calls you found, so
+   you can say whether a tool already exists, a tool needs a new parameter, or
+   the tool is new work.
+
+## Answer format
+
+Lead with a verdict, then the evidence. Keep it short; the user wants a
+yes/no and the route, not a tour.
+
+```
+**Verdict:** Available | Possible with a workaround | Not available | Needs a runtime check
+
+**How:** <the call sequence, e.g. PlcTag.Export -> PlcTagComposition.Import -> PlcTag.Delete>
+
+**Evidence:**
+- DLL: `PlcTagComposition.Import(FileInfo path, ImportOptions options)` [Siemens.Engineering.Step7]
+- XML doc: "Simatic ML import of a Plc tag"
+- PDF: 4.2.4 "Importing an individual tag or constant into a PLC tag table" (in TOC, pages not in the loaded PDF)
+
+**Caveats:** <what could go wrong, what isn't proven, e.g. block references after delete/re-create>
+
+**MCP status:** <existing tool / tool to extend / new tool>
+```
+
+Say "Not available" only after you've searched the DLLs with a few synonyms
+and checked the indirect routes in step 4. Then list what you searched, so the
+user can see the gap is real and not a missed keyword.

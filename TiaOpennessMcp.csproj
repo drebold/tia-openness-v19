@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- Openness is COM/.NET interop and only works on Windows, x64, matching the bitness of TIA Portal -->
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Official C# MCP SDK -->
+    <PackageReference Include="ModelContextProtocol" Version="0.2.*" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="8.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      TIA Portal Openness DLLs are NOT distributed via NuGet — they ship with TIA Portal itself.
+      V21 split the old monolithic Siemens.Engineering.dll into modular assemblies under a
+      "net48" subfolder. This tool is PLC-focused, so it needs Base (TiaPortal/Project/HW/Compiler)
+      plus Step7 (PlcSoftware/Blocks/Tags/Types). No HMI reference for now.
+      Private=false + SpecificVersion=false because these are resolved at runtime via the
+      AssemblyResolve hook in Program.cs, not copied locally.
+    -->
+    <Reference Include="Siemens.Engineering.Base">
+      <HintPath>C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\Siemens.Engineering.Base.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+    <Reference Include="Siemens.Engineering.Step7">
+      <HintPath>C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\Siemens.Engineering.Step7.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+  </ItemGroup>
+
+</Project>

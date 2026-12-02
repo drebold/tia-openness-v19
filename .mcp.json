@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "tia-openness": {
+      "command": "C:\\dev\\TiaOpennessMcp\\bin\\Release\\net48\\TiaOpennessMcp.exe"
+    }
+  }
+}
