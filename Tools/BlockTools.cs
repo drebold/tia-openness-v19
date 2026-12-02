@@ -67,7 +67,9 @@ public static class BlockTools
         "Exports a LAD or FBD block and converts it to SCL inside the server, so the XML never enters the conversation. " +
         "Returns the SCL, then a list of what could not be converted. Covers contacts, coils, AND/OR, comparisons, " +
         "arithmetic (unconditional), MOVE, TON and FC/FB calls. Anything else is written as /*UNSUPPORTED ...*/ and " +
-        "listed, so it can be fixed by hand. Check the result with create_scl_block and compile_block before relying on it.")]
+        "listed, so it can be fixed by hand. A block that is inconsistent (just imported or edited) is compiled first, " +
+        "because TIA cannot export it otherwise; compiler errors are returned instead of the SCL. " +
+        "Check the result with create_scl_block and compile_block before relying on it.")]
     public static string ExportBlockAsScl(
         TiaSession session,
         [Description("Name of the block to convert, e.g. 'TST_1_Motors'")] string blockName,
@@ -79,6 +81,26 @@ public static class BlockTools
             var plc = FindPlcSoftware(session.Project, plcName);
             var block = FindBlock(plc.BlockGroup, blockName)
                 ?? throw new InvalidOperationException($"Block '{blockName}' not found.");
+
+            // TIA refuses to export an inconsistent block ("Inconsistent blocks ... cannot be exported"), e.g. one
+            // just imported or edited. Compile it first; if that fails, report the compiler errors instead.
+            var compileNote = "";
+            if (!block.IsConsistent)
+            {
+                var sourceCompilable = block.GetService<Siemens.Engineering.Compiler.ICompilable>()
+                    ?? throw new InvalidOperationException($"Block '{blockName}' is inconsistent and cannot be compiled.");
+                var compiledSource = sourceCompilable.Compile();
+                if (compiledSource.ErrorCount > 0)
+                {
+                    var errorLines = new List<string>
+                    {
+                        $"ERROR: '{blockName}' is inconsistent and compiling it first failed ({compiledSource.ErrorCount} errors, {compiledSource.WarningCount} warnings); it cannot be exported.",
+                    };
+                    AppendCompilerMessages(compiledSource.Messages, errorLines, "  ");
+                    return string.Join("\n", errorLines);
+                }
+                compileNote = $"// '{blockName}' was inconsistent and was compiled first ({compiledSource.State}).\n";
+            }
 
             var tempDir = Path.Combine(Path.GetTempPath(), "tia-openness-export");
             Directory.CreateDirectory(tempDir);
@@ -92,7 +114,7 @@ public static class BlockTools
                 : $"UNSUPPORTED ({result.Unsupported.Count}):\n" + string.Join("\n", result.Unsupported);
 
             if (createAs == null)
-                return result.Scl + "\n\n// " + report.Replace("\n", "\n// ");
+                return compileNote + result.Scl + "\n\n// " + report.Replace("\n", "\n// ");
 
             if (plc.BlockGroup.Blocks.Find(createAs) != null)
                 throw new InvalidOperationException($"Block '{createAs}' already exists. Pick a different name.");
