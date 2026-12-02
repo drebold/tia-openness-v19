@@ -541,6 +541,7 @@ public static class HardwareTools
                 return $"OK: '{deviceName}' is already in folder '{folderPath}'.";
 
             var sourceItemCount = CountItems(source);
+            var sourceHeadName = HeadItemOf(source)?.Name;
             var temporaryName = deviceName + "_moving";
             source.Name = temporaryName;
 
@@ -555,6 +556,10 @@ public static class HardwareTools
             }
 
             source.Delete();
+            // TIA suffixes the pasted head item ('X_1') because the original still existed. Restore its name now.
+            var copyHead = HeadItemOf(copy);
+            if (sourceHeadName != null && copyHead != null && copyHead.Name != sourceHeadName)
+                copyHead.Name = sourceHeadName;
             copy.Name = deviceName;
             return $"OK: moved '{deviceName}' into folder '{folderPath}' ({copyItemCount} items).";
         }
@@ -575,7 +580,7 @@ public static class HardwareTools
         [Description("Name of the device (station) to copy, e.g. 'ak1.3-601U2'")] string sourceDeviceName,
         [Description("Name for the new device, e.g. 'ak1.3-602U2'")] string newName,
         [Description("Optional target folder path, e.g. 'ak1.3'. Omit to put the copy at the project root.")] string? folderPath = null,
-        [Description("Optional new name for the copy's head item. Omit to keep the copied name.")] string? newHeadItemName = null)
+        [Description("Optional new name for the copy's head item. Omit to name it like the new device (when the source's head item is named like its device) or keep the name TIA gave it.")] string? newHeadItemName = null)
     {
         try
         {
@@ -588,7 +593,12 @@ public static class HardwareTools
             var copy = CopyDevice(project, source, target);
             // Head first, station name last (see RenameDevice).
             var head = HeadItemOf(copy);
-            if (!string.IsNullOrWhiteSpace(newHeadItemName) && head != null)
+            // TIA suffixes the pasted head item ('X_1') because the source's head still has that name. If the source
+            // follows the usual convention (head item named like its station), name the copy's head like the copy.
+            var sourceHeadName = HeadItemOf(source)?.Name;
+            if (string.IsNullOrWhiteSpace(newHeadItemName) && sourceHeadName == source.Name)
+                newHeadItemName = newName;
+            if (!string.IsNullOrWhiteSpace(newHeadItemName) && head != null && head.Name != newHeadItemName)
                 head.Name = newHeadItemName;
             if (copy.Name != newName)
                 copy.Name = newName;
