@@ -246,6 +246,79 @@ internal static class PlcLookup
         }
     }
 
+    private static void CollectFolderPaths(PlcTagTableGroup group, string path, List<string> folders)
+    {
+        foreach (PlcTagTableUserGroup sub in group.Groups)
+        {
+            var subPath = $"{path}{sub.Name}";
+            folders.Add(subPath);
+            CollectFolderPaths(sub, subPath + "/", folders);
+        }
+    }
+
+    /// <summary>
+    /// V19 Openness cannot set PlcTagTableUserGroup.Name, so a folder rename creates a sibling folder with the new
+    /// name, moves every table (and empty subfolder) over via SimaticML export/import, and deletes the old folder.
+    /// Every table is exported to a backup file first; if anything fails the old folder tree is rebuilt from the
+    /// backups. Blocks are unaffected (tag names do not change). Returns the number of tables moved.
+    /// </summary>
+    internal static int RenameTagTableFolderViaXml(PlcTagTableUserGroup folder, string newName)
+    {
+        var parent = folder.Parent as PlcTagTableGroup
+                     ?? throw new InvalidOperationException("Cannot find the parent folder.");
+        var oldName = folder.Name;
+        if (parent.Groups.Any(g => g.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A folder named '{newName}' already exists next to '{oldName}'.");
+
+        var tables = AllTagTables(folder).ToList();
+        var subFolders = new List<string>();
+        CollectFolderPaths(folder, "", subFolders);
+
+        var dir = Path.Combine(Path.GetTempPath(), "tia-openness-export", $"folder-rename-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var backups = new List<(string Folder, FileInfo File)>();
+        var i = 0;
+        foreach (var (path, table) in tables)
+        {
+            var file = new FileInfo(Path.Combine(dir, $"{i++}.xml"));
+            table.Export(file, ExportOptions.WithDefaults);
+            backups.Add((path, file));
+        }
+
+        void Rebuild(string name)
+        {
+            var root = parent.Groups.Find(name) ?? parent.Groups.Create(name);
+            foreach (var sub in subFolders)
+                FindTagTableFolder(root, sub, create: true);
+            foreach (var (path, file) in backups)
+            {
+                var target = path.Length == 0 ? root : FindTagTableFolder(root, path.TrimEnd('/'), create: true)!;
+                target.TagTables.Import(file, ImportOptions.None);
+            }
+        }
+
+        folder.Delete();
+        try
+        {
+            Rebuild(newName);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                parent.Groups.Find(newName)?.Delete();
+                Rebuild(oldName);
+            }
+            catch (Exception restoreEx)
+            {
+                throw new InvalidOperationException(
+                    $"Rename failed ({ex.Message}) and the original folder could not be restored ({restoreEx.Message}). Backups: {dir}");
+            }
+            throw new InvalidOperationException($"Rename failed ({ex.Message}); the original folder was restored.");
+        }
+        return tables.Count;
+    }
+
     internal static PlcTagTable RequireTagTable(PlcSoftware plc, string name) =>
         FindTagTable(plc.TagTableGroup, name)
         ?? throw new InvalidOperationException($"No tag table named '{name}' found.");

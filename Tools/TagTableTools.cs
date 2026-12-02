@@ -125,7 +125,9 @@ public static class TagTableTools
     }
 
     [McpServerTool, Description(
-        "Renames a tag table folder under 'PLC tags'. Only the last level of the path is renamed.")]
+        "Renames a tag table folder under 'PLC tags'. Only the last level of the path is renamed. Openness V19 cannot " +
+        "set the name directly, so the tables are exported, the folder is recreated under the new name and the tables " +
+        "are re-imported (restored if that fails). Tag names do not change, so blocks are not affected.")]
     public static string RenameTagTableFolder(
         TiaSession session,
         [Description("Path of the folder to rename, e.g. 'IO/Cabinet1'")] string folderPath,
@@ -139,8 +141,8 @@ public static class TagTableTools
             var plc = FindPlcSoftware(session.Project, plcName);
             var folder = FindTagTableFolder(plc.TagTableGroup, folderPath, create: false)
                          ?? throw new InvalidOperationException($"No tag table folder '{folderPath}' found.");
-            folder.SetAttribute("Name", newName); // V19: PlcTagTableUserGroup.Name is read-only
-            return $"OK: renamed folder '{folderPath}' to '{folder.Name}'.";
+            var moved = RenameTagTableFolderViaXml(folder, newName); // V19: PlcTagTableUserGroup.Name is read-only
+            return $"OK: renamed folder '{folderPath}' to '{newName}' ({moved} tag tables moved).";
         }
         catch (Exception ex)
         {
