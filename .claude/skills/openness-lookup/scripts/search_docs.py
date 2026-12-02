@@ -25,7 +25,11 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(HERE, "..", "cache")
 # Every PDF in the repo root except README.pdf. A file, folder or glob also works.
-DEFAULT_PDF = r"C:\dev\TiaOpennessMcp\*.pdf"
+DEFAULT_PDF = os.path.join(os.path.dirname(os.path.abspath(os.path.join(HERE, "..", "..", ".."))), "*.pdf")
+# V19 ships its Openness manual only as an HTML help zip (no PDF). If no PDF is in the repo root,
+# the newest TIAPortalOpennessenUS.zip under the TIA install is searched instead (page = one help topic).
+TARGET_VERSION = 19  # the TIA Portal version this copy of the MCP is built for
+HELP_ZIP_GLOB =r"C:\Program Files\Siemens\Automation\Portal V*\Help\en-US\TIAPortalOpennessenUS.zip"
 HEADING_RE = re.compile(r"^(\d+(?:\.\d+){1,5})\s+(\S.{2,90})$")
 TOC_NUM_RE = re.compile(r"^\d+(?:\.\d+)+$")
 
@@ -36,7 +40,13 @@ def find_api_dir(override):
     env = os.environ.get("TIA_OPENNESS_API_DIR")
     if env:
         return env
-    cands = glob.glob(r"C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48")
+    # V21+ keeps the DLLs in ...\PublicAPI\V*\net48; V19 has them directly in ...\PublicAPI\V*.
+    cands = [
+        d
+        for d in glob.glob(r"C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*")
+        + glob.glob(r"C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48")
+        if glob.glob(os.path.join(d, "Siemens.Engineering*.dll")) and ".AddIn" not in d
+    ]
     if not cands:
         return None
 
@@ -44,7 +54,38 @@ def find_api_dir(override):
         m = re.search(r"PublicAPI\\V(\d+)", p)
         return int(m.group(1)) if m else 0
 
-    return max(cands, key=ver)
+    # This repo targets V19: prefer it even when a newer TIA Portal is installed side by side.
+    preferred = [c for c in cands if ver(c) == TARGET_VERSION]
+    return max(preferred or cands, key=ver)
+
+
+def load_help_zip_pages(zip_path):
+    """The HTML help zip as pages: one (no, title, text) per .htm topic, in file-name order."""
+    import html
+    import zipfile
+
+    pages = []
+    with zipfile.ZipFile(zip_path) as z:
+        for name in sorted(n for n in z.namelist() if n.lower().endswith((".htm", ".html"))):
+            raw = z.read(name).decode("utf-8", errors="replace")
+            raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+            raw = re.sub(r"(?i)<(br|/p|/div|/tr|/li|/h\d)[^>]*>", "\n", raw)
+            text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+            text = "\n".join(" ".join(l.split()) for l in text.splitlines() if l.strip())
+            title = text.splitlines()[0][:90] if text else name
+            pages.append([len(pages) + 1, title, text])
+    return pages
+
+
+def find_help_zip():
+    zips = glob.glob(HELP_ZIP_GLOB)
+    if not zips:
+        return None
+    def ver(p):
+        return int(re.search(r"Portal V(\d+)", p).group(1))
+
+    preferred = [z for z in zips if ver(z) == TARGET_VERSION]
+    return max(preferred or zips, key=ver)
 
 
 def load_pdf_pages(pdf_path):
@@ -55,6 +96,11 @@ def load_pdf_pages(pdf_path):
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
+    if pdf_path.lower().endswith(".zip"):
+        pages = load_help_zip_pages(pdf_path)
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(pages, f)
+        return pages
     try:
         import pymupdf
     except ImportError:
@@ -247,6 +293,9 @@ def main():
     WORD = a.word
 
     paths = pdf_files(a.pdf)
+    if not paths and a.pdf == DEFAULT_PDF:
+        z = find_help_zip()
+        paths = [z] if z else []
     if a.page:
         if len(paths) != 1:
             ap.error("--page needs exactly one PDF; pass it with --pdf")

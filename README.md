@@ -1,7 +1,7 @@
 # TIA Portal Openness MCP Server
 
 An MCP (Model Context Protocol) server that gives Claude Code live, direct read/write access
-to a running **TIA Portal V21** project via the Siemens Openness API. It runs TIA Portal in
+to a running **TIA Portal V19** project via the Siemens Openness API. It runs TIA Portal in
 normal **visible UI mode**, so you can watch every action — opening the project, adding
 hardware, writing blocks, building tag tables — happen live in the TIA Portal window as
 Claude works.
@@ -70,7 +70,7 @@ the same as one sitting at the root.
 
 ## 2. Prerequisites
 
-1. **TIA Portal V21**, with Openness enabled:
+1. **TIA Portal V19**, with Openness enabled:
    `Options → Settings → General → Access for external applications` must allow API access
    (either "All applications", or an explicit allow-list entry for this tool's `.exe`).
    Without this, every call fails with an `EngineeringSecurityException` regardless of how
@@ -109,8 +109,8 @@ dotnet --list-sdks
 ## 3. Build
 
 ```powershell
-git clone <this repo> C:\dev\TiaOpennessMcp
-cd C:\dev\TiaOpennessMcp
+git clone <this repo> C:\dev\TiaOpennessMcp_v19
+cd C:\dev\TiaOpennessMcp_v19
 dotnet build -c Release
 ```
 
@@ -142,13 +142,12 @@ session that is open; that session restarts it on its next tool call.
 `TiaOpennessMcp.csproj` and `Program.cs` both hard-code:
 
 ```
-C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\
+C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19\
 ```
 
-as the location of the Openness assemblies (`Siemens.Engineering.Base.dll` and
-`Siemens.Engineering.Step7.dll`). If your machine installed TIA Portal somewhere else, update
-the `HintPath` entries in the csproj **and** the `OpennessDir` constant at the top of
-`Program.cs` to match, then rebuild.
+as the location of the Openness assembly (`Siemens.Engineering.dll`; V19 has no `net48` subfolder).
+If your machine installed TIA Portal somewhere else, update the `HintPath` in the csproj **and**
+the `OpennessDir` constant at the top of `Program.cs` to match, then rebuild.
 
 ---
 
@@ -161,7 +160,7 @@ machine.
 One-liner:
 
 ```powershell
-claude mcp add tia-openness "C:\dev\TiaOpennessMcp\bin\Release\net48\TiaOpennessMcp.exe"
+claude mcp add tia-openness "C:\dev\TiaOpennessMcp_v19\bin\Release\net48\TiaOpennessMcp.exe"
 ```
 
 Or hand-edit the JSON:
@@ -170,14 +169,14 @@ Or hand-edit the JSON:
 {
   "mcpServers": {
     "tia-openness": {
-      "command": "C:\\dev\\TiaOpennessMcp\\bin\\Release\\net48\\TiaOpennessMcp.exe",
+      "command": "C:\\dev\\TiaOpennessMcp_v19\\bin\\Release\\net48\\TiaOpennessMcp.exe",
       "args": []
     }
   }
 }
 ```
 
-Adjust the path if your clone lives somewhere other than `C:\dev\TiaOpennessMcp`. Restart
+Adjust the path if your clone lives somewhere other than `C:\dev\TiaOpennessMcp_v19`. Restart
 Claude Code, or run `/mcp` inside an existing session, to pick it up. `/mcp` also tells you
 whether the connection is live — check this first if a tool call ever seems to hang or error
 immediately.
@@ -257,17 +256,20 @@ worth a second pair of eyes.
 | `add_module` fails: "Could not create the device item at the container" | Tried to plug into the device object instead of its rail/rack container | Check the container name (`Rack_0`, `Rail_0`, `Rail`, ...) via `list_hardware` first |
 | `add_module` fails: "No rail/rack container ... found" | Container has a non-default name (e.g. a COM800 rail) | Pass `containerName` with the item name from `list_hardware` |
 | `set_io_address` fails: "Module has no address of IoType..." | Looked at the module's own (empty) `Addresses` collection instead of its same-named nested child | This is handled internally now — if it still happens, run `list_hardware` and report the exact device-item name being targeted |
-| Runtime `BadImageFormatException` | Bitness mismatch — Openness is x64-only | Confirm build is x64 (`PlatformTarget` in csproj) and TIA Portal install is x64 (standard for V21) |
+| Runtime `BadImageFormatException` | Bitness mismatch — Openness is x64-only | Confirm build is x64 (`PlatformTarget` in csproj) and TIA Portal install is x64 (standard for V19) |
 | Tool calls hang or fail after a rebuild | Claude Code is still talking to the old process | Run `/mcp` in Claude Code to reconnect |
 
 ---
 
 ## 7. Targeting a different TIA Portal version
 
-This build targets **V21**, which split the old monolithic `Siemens.Engineering.dll` into
-modular assemblies (`Base`, `Step7`, ...) under a `net48` subfolder, and requires the runtime
-`AssemblyResolve` hook in `Program.cs` to load them (they're referenced with
-`Private=false`/`SpecificVersion=false` so they aren't copied next to the `.exe`).
+This build targets **V19**, which ships a single monolithic `Siemens.Engineering.dll` (no
+`net48` subfolder). Newer versions (V21) split it into modular assemblies (`Base`, `Step7`, ...).
+The runtime `AssemblyResolve` hook in `Program.cs` loads the DLL (it's referenced with
+`Private=false`/`SpecificVersion=false` so it isn't copied next to the `.exe`).
+Known V19 differences from V21: `PlcTag`, `PlcTagTable` and `PlcTagTableUserGroup` have a
+read-only `Name` (renames go through `SetAttribute("Name", ...)`), and the firewall registry
+key is `HKLM\SOFTWARE\Siemens\Automation\Openness\19.0\Whitelist\<exe>\Entry`.
 
 Binaries are **not** cross-compatible between TIA Portal versions, so a build for one version
 will not load another version's assemblies. To retarget:

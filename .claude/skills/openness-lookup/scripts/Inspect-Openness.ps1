@@ -31,8 +31,13 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $ApiDir) { $ApiDir = $env:TIA_OPENNESS_API_DIR }
 if (-not $ApiDir) {
-    $ApiDir = Get-ChildItem 'C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48' -Directory -ErrorAction SilentlyContinue |
-        Sort-Object { [int]($_.FullName -replace '.*PublicAPI\\V(\d+).*', '$1') } -Descending |
+    # V21+: ...\PublicAPI\V*\net48 ; V19: DLLs directly in ...\PublicAPI\V* (skip the *.AddIn folders)
+    $ApiDir = @(Get-ChildItem 'C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*' -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch 'AddIn' }) +
+        @(Get-ChildItem 'C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48' -Directory -ErrorAction SilentlyContinue) |
+        Where-Object { Test-Path (Join-Path $_.FullName 'Siemens.Engineering*.dll') } |
+        # This repo targets V19: prefer it even when a newer TIA Portal is installed side by side.
+        Sort-Object { $_.FullName -like '*Portal V19\PublicAPI\V19*' }, { [int]($_.FullName -replace '.*PublicAPI\\V(\d+).*', '$1') } -Descending |
         Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $ApiDir -or -not (Test-Path $ApiDir)) { throw "Openness API folder not found. Pass -ApiDir or set TIA_OPENNESS_API_DIR." }

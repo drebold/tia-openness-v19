@@ -60,7 +60,7 @@ public static class TagTableTools
         {
             var plc = FindPlcSoftware(session.Project, plcName);
             var table = RequireTagTable(plc, tableName);
-            table.Name = newName;
+            table.SetAttribute("Name", newName); // V19: PlcTagTable.Name is read-only
             return $"OK: renamed tag table '{tableName}' to '{table.Name}'.";
         }
         catch (Exception ex)
@@ -137,7 +137,7 @@ public static class TagTableTools
             var plc = FindPlcSoftware(session.Project, plcName);
             var folder = FindTagTableFolder(plc.TagTableGroup, folderPath, create: false)
                          ?? throw new InvalidOperationException($"No tag table folder '{folderPath}' found.");
-            folder.Name = newName;
+            folder.SetAttribute("Name", newName); // V19: PlcTagTableUserGroup.Name is read-only
             return $"OK: renamed folder '{folderPath}' to '{folder.Name}'.";
         }
         catch (Exception ex)

@@ -225,7 +225,7 @@ public static class TagTools
             {
                 switch (field.Key)
                 {
-                    case "name": tag.Name = field.Value; break;
+                    case "name": tag.SetAttribute("Name", field.Value); break; // V19: PlcTag.Name is read-only
                     case "type": tag.DataTypeName = field.Value; break;
                     case "address": tag.LogicalAddress = field.Value; break;
                     case "hmiaccessible": tag.ExternalAccessible = bool.Parse(field.Value); break;

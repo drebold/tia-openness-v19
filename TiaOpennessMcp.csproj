@@ -21,19 +21,13 @@
   <ItemGroup>
     <!--
       TIA Portal Openness DLLs are NOT distributed via NuGet — they ship with TIA Portal itself.
-      V21 split the old monolithic Siemens.Engineering.dll into modular assemblies under a
-      "net48" subfolder. This tool is PLC-focused, so it needs Base (TiaPortal/Project/HW/Compiler)
-      plus Step7 (PlcSoftware/Blocks/Tags/Types). No HMI reference for now.
-      Private=false + SpecificVersion=false because these are resolved at runtime via the
+      V19 ships a single monolithic Siemens.Engineering.dll (no "net48" subfolder, no Base/Step7
+      split). Siemens.Engineering.Hmi.dll exists too but is not referenced (PLC-focused tool).
+      Private=false + SpecificVersion=false because the DLL is resolved at runtime via the
       AssemblyResolve hook in Program.cs, not copied locally.
     -->
-    <Reference Include="Siemens.Engineering.Base">
-      <HintPath>C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\Siemens.Engineering.Base.dll</HintPath>
-      <Private>false</Private>
-      <SpecificVersion>false</SpecificVersion>
-    </Reference>
-    <Reference Include="Siemens.Engineering.Step7">
-      <HintPath>C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\Siemens.Engineering.Step7.dll</HintPath>
+    <Reference Include="Siemens.Engineering">
+      <HintPath>C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19\Siemens.Engineering.dll</HintPath>
       <Private>false</Private>
       <SpecificVersion>false</SpecificVersion>
     </Reference>

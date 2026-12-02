@@ -7,8 +7,9 @@ description: Checks whether TIA Portal Openness (Siemens.Engineering API) can do
 
 Answers one question: **can TIA Portal Openness do this, and how?** The answer
 has to come from evidence in this TIA version's docs and DLLs, not memory.
-Openness changes a lot between versions (V21 split `Siemens.Engineering.dll`
-into modular assemblies, for example), so a remembered method may not exist.
+Openness changes a lot between versions (V19 has one monolithic `Siemens.Engineering.dll`;
+V21 split it into modular assemblies, and e.g. `PlcTag.Name` is read-only in V19), so a
+remembered method may not exist. This repo targets **V19**.
 
 ## Sources, and how far to trust each
 
@@ -18,18 +19,16 @@ into modular assemblies, for example), so a remembered method may not exist.
 | XML doc files next to the DLLs (`search_docs.py --source xml`) | One entry per public type/member, with a one-line summary | Complete list of members, searchable by meaning; summaries are terse |
 | Manual PDF(s) (`search_docs.py --source pdf`) | Siemens' Openness manual: concepts, code samples, restrictions | Best for *how* and *caveats*, but **only partly present** (see below) |
 
-The DLL folder is found automatically (newest `C:\Program Files\Siemens\Automation\Portal V*\PublicAPI\V*\net48`).
-Override with `TIA_OPENNESS_API_DIR`. PDFs default to every `*.pdf` in
-`C:\dev\TiaOpennessMcp` except README.pdf; override with `TIA_OPENNESS_PDF`
-(file, folder or glob).
+The DLL folder is found automatically: `C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19`
+(V19 has no `net48` subfolder; the folder holds `Siemens.Engineering.dll`, `.Hmi.dll` and the matching `.xml`
+docs). V19 is preferred over any newer TIA Portal installed side by side; a `...\V*\net48` layout (V21+) is
+also recognised. Override with `TIA_OPENNESS_API_DIR`.
 
-**The PDF is partial.** Its table of contents lists the whole manual, but the
-body currently has only chapters 1.1–1.4 (object model, general functions,
-projects, Teamcenter). The search prints TOC hits flagged `NOT IN PDF` when the
-section exists in the manual but its pages aren't loaded. A flagged hit still
-tells you Siemens documents that feature. Name the section in your answer so
-the user can look it up at docs.tia.siemens.cloud. Don't treat a missing PDF
-section as evidence that the API is missing.
+The V19 Openness manual ships only as an HTML help zip, not a PDF:
+`C:\Program Files\Siemens\Automation\Portal V19\Help\en-US\TIAPortalOpennessenUS.zip`. With no `*.pdf` in the repo
+root (README.pdf is ignored), `search_docs.py --source pdf` searches that zip directly; one "page" is one help
+topic, titled by its first line. To search a PDF instead, put it in the repo root or set `TIA_OPENNESS_PDF`
+(file, folder or glob).
 
 ## Workflow
 
@@ -102,7 +101,7 @@ Scripts are in `scripts/` next to this file. Run them from any folder.
      an open project.
 
 5. **Check whether the MCP already does it.** If the question is about this
-   MCP, grep `C:\dev\TiaOpennessMcp\Tools\*.cs` for the API calls you found, so
+   MCP, grep `C:\dev\TiaOpennessMcp_v19\Tools\*.cs` for the API calls you found, so
    you can say whether a tool already exists, a tool needs a new parameter, or
    the tool is new work.
 

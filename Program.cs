@@ -8,10 +8,10 @@ namespace TiaOpennessMcp;
 
 public class Program
 {
-    // V21 split Siemens.Engineering.dll into modular assemblies (Base, Step7, ...) that are not
-    // copied next to the exe (Private=false in the csproj), so they must be resolved at runtime.
+    // Siemens.Engineering.dll (V19, single assembly) is not copied next to the exe
+    // (Private=false in the csproj), so it must be resolved at runtime.
     // Must be registered before any Openness type is touched.
-    private const string OpennessDir = @"C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48";
+    private const string OpennessDir = @"C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19";
 
     public static async Task Main(string[] args)
     {

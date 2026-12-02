@@ -1,7 +1,7 @@
 # Adds the built MCP exe to the TIA Portal Openness AllowList, so TIA does not show the firewall prompt on connect.
 #
 # TIA matches an AllowList entry on path + modification date + SHA-256 hash, so every rebuild needs a new entry.
-# This script overwrites the values in AllowList\TiaOpennessMcp.exe\Entry for the current exe and deletes any other
+# This script overwrites the values in 19.0\Whitelist\TiaOpennessMcp.exe\Entry for the current exe and deletes any other
 # entries (Entry (1), Entry (2), ... that TIA adds on "Yes to all"). Format per the Openness manual, section
 # "TIA Portal Openness firewall".
 #
@@ -15,7 +15,8 @@ param([string]$ExePath)
 $ErrorActionPreference = 'Stop'
 if (-not $ExePath) { $ExePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\Release\net48\TiaOpennessMcp.exe' }
 $exe = Get-Item $ExePath
-$key = "HKLM:\SOFTWARE\Siemens\Automation\Openness\AllowList\$($exe.Name)"
+# V19 layout (per the V19 manual, "TIA Portal Openness firewall"): a version-specific key and "Whitelist", not "AllowList".
+$key = "HKLM:\SOFTWARE\Siemens\Automation\Openness\19.0\Whitelist\$($exe.Name)"
 
 if (-not (Test-Path $key)) {
     throw "$key does not exist. Create it once as admin and give your user write access to it, then run this again."
