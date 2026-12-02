@@ -33,4 +33,17 @@
     </Reference>
   </ItemGroup>
 
+  <!--
+    TIA Portal's Openness firewall matches the exe on path + modification date + SHA-256 hash, so every rebuild of the
+    registered exe needs a fresh AllowList entry, or TIA shows its permission prompt again. Do it as part of the build so
+    nobody has to remember. Only for the registered output (bin\Release\net48); builds to any other folder are left
+    alone, because the entry is keyed on the exe name and would be overwritten. ContinueOnError: a missing registry
+    key or write access shows a warning but never fails the build.
+  -->
+  <Target Name="RegisterOpennessAllowList" AfterTargets="Build"
+          Condition="'$(OS)' == 'Windows_NT' And $([System.String]::Copy('$(TargetPath)').EndsWith('bin\Release\net48\TiaOpennessMcp.exe'))">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\scripts\register-allowlist.ps1&quot; -ExePath &quot;$(TargetPath)&quot;"
+          ContinueOnError="true" />
+  </Target>
+
 </Project>
