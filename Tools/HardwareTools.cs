@@ -332,7 +332,7 @@ public static class HardwareTools
 
             var before = item.GetAttribute(attributeName);
             var typed = before is Enum
-                ? Enum.Parse(before.GetType(), value, ignoreCase: true)
+                ? PlcLookup.ParseEnum(before.GetType(), value)
                 : Convert.ChangeType(value, before?.GetType() ?? typeof(string));
             item.SetAttribute(attributeName, typed);
             return $"OK: {deviceName} / {itemName} / {attributeName} was {before}, now {item.GetAttribute(attributeName)}.";

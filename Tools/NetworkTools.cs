@@ -219,7 +219,7 @@ public static class NetworkTools
                 return $"OK: {label} = {before} ({before?.GetType().Name}).";
 
             var typed = before is Enum
-                ? Enum.Parse(before.GetType(), value, ignoreCase: true)
+                ? PlcLookup.ParseEnum(before.GetType(), value)
                 : Convert.ChangeType(value, before?.GetType() ?? typeof(string));
             ni.SetAttribute(attributeName, typed);
             return $"OK: {label} was {before}, now {ni.GetAttribute(attributeName)}.";

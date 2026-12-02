@@ -403,6 +403,20 @@ internal static class PlcLookup
     internal static string OneLine(string text) =>
         text.Replace("\r", " ").Replace("\n", " ").Replace("\t", " ");
 
+    /// <summary>Enum.Parse that names the valid values when the text matches none (the stock message does not).</summary>
+    internal static object ParseEnum(Type enumType, string value)
+    {
+        try
+        {
+            return Enum.Parse(enumType, value, ignoreCase: true);
+        }
+        catch (ArgumentException)
+        {
+            var valid = string.Join(", ", Enum.GetNames(enumType));
+            throw new ArgumentException($"'{value}' is not a valid {enumType.Name}. Valid values: {valid}.");
+        }
+    }
+
     internal static string ErrorText(Exception ex) =>
         $"ERROR: {ex.GetType().Name}: {ex.Message}" +
         (ex.InnerException != null ? $" | Inner: {ex.InnerException.Message}" : "");
