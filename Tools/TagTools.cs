@@ -156,14 +156,16 @@ public static class TagTools
         "hmiVisible, hmiWritable (true/false). Fields you leave out are unchanged; 'comment=' clears the comment. " +
         "Values cannot contain '|'. Changing type or address can break blocks that use the tag, as in the TIA editor. " +
         "Renames are applied after the other fields. Openness V19 cannot set a tag name directly, so a rename " +
-        "re-imports the tag's whole table from edited XML; blocks that refer to the old name are NOT updated " +
-        "(check get_cross_references first). Returns one result line per tag listing what was applied and " +
+        "re-imports the tag's whole table from edited XML. Blocks that use the tag are found through cross references, " +
+        "patched and re-imported (Override) so they keep compiling; set updateBlocks=false to skip that. Returns one " +
+        "result line per tag listing what was applied and " +
         "what failed, so one bad field doesn't stop the rest.")]
     public static string EditTags(
         TiaSession session,
         [Description("One tag per line: CurrentName | key=value | key=value ...")] string tagLines,
         [Description("Optional tag table to look in. Omit to search every tag table of the PLC (tag names are unique per PLC).")] string? tableName = null,
-        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null)
+        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null,
+        [Description("On a rename, also update the blocks that use the tag (default true)")] bool updateBlocks = true)
     {
         try
         {
@@ -176,7 +178,7 @@ public static class TagTools
             {
                 var line = rawLine.Trim();
                 if (line.Length == 0) continue;
-                results.Add(EditOneTag(line, plc, onlyTable, languages));
+                results.Add(EditOneTag(line, plc, onlyTable, languages, updateBlocks));
             }
             return results.Count == 0 ? "ERROR: no tag lines given." : string.Join("\n", results);
         }
@@ -189,7 +191,7 @@ public static class TagTools
     private static readonly string[] EditKeys =
         { "name", "comment", "type", "address", "hmiaccessible", "hmivisible", "hmiwritable" };
 
-    private static string EditOneTag(string line, PlcSoftware plc, PlcTagTable? onlyTable, LanguageSettings languages)
+    private static string EditOneTag(string line, PlcSoftware plc, PlcTagTable? onlyTable, LanguageSettings languages, bool updateBlocks)
     {
         var parts = line.Split('|');
         var tagName = parts[0].Trim();
@@ -221,6 +223,7 @@ public static class TagTools
         var applied = new List<string>();
         var failed = new List<string>();
         string? newName = null;
+        var blockNote = "";
         // Rename last, so a failed rename leaves the other changes reported under the name the caller used.
         foreach (var field in fields.OrderBy(f => f.Key == "name" ? 1 : 0))
         {
@@ -232,9 +235,12 @@ public static class TagTools
                         // V19: PlcTag.Name is read-only; rewrite the table via XML.
                         if (tag.Parent is not PlcTagTable parentTable)
                             throw new InvalidOperationException("Cannot find the tag's table.");
+                        var oldName = tag.Name;
+                        var blocks = updateBlocks ? TagReferenceUpdater.Prepare(plc, tag, oldName, field.Value) : null;
                         RewriteTagTable(parentTable, null,
-                            new Dictionary<string, string> { [tag.Name] = field.Value });
+                            new Dictionary<string, string> { [oldName] = field.Value });
                         newName = field.Value;
+                        blockNote = blocks?.Apply() ?? "";
                         break;
                     case "type": tag.DataTypeName = field.Value; break;
                     case "address": tag.LogicalAddress = field.Value; break;
@@ -255,10 +261,11 @@ public static class TagTools
 
         // The tag object is stale after a rename (its table was re-imported), so use the name we wrote.
         var label = applied.Contains("name") ? $"{tagName} -> {newName}" : tagName;
+        var note = blockNote.Length > 0 ? " | " + blockNote : "";
         if (failed.Count == 0)
-            return $"OK: {label} ({string.Join(", ", applied)})";
+            return $"OK: {label} ({string.Join(", ", applied)})" + note;
         var done = applied.Count > 0 ? $"applied {string.Join(", ", applied)}; " : "";
-        return $"{(applied.Count > 0 ? "PARTIAL" : "ERROR")} on '{label}': {done}failed {string.Join("; ", failed)}";
+        return $"{(applied.Count > 0 ? "PARTIAL" : "ERROR")} on '{label}': {done}failed {string.Join("; ", failed)}" + note;
     }
 
     [McpServerTool, Description(
