@@ -1,3 +1,21 @@
 - 2026-12-15 07:42 create_scl_block blockName=ZZ_VCI_TEST, folder=ZZ_VCI_TEST
 - 2026-12-15 07:43 delete_block blockName=ZZ_VCI_TEST
 - 2026-12-15 08:00 Added VCI tools (vci_list, vci_status, vci_create_workspace, vci_map_objects, vci_sync, vci_delete) to the MCP so blocks can be edited via workspace files and synced in place, keeping VCI mappings that export/import breaks; tested on a scratch FC (ZZ_VCI_TEST, since deleted, its empty folder remains in the project) in a temporary workspace (since deleted).
+- 2026-12-15 09:04 create_scl_block blockName=ZZ_VCI_TEST, folder=ZZ_VCI_TEST
+- 2026-12-15 09:04 create_tag_table tableName=ZZ_VCI_TAGS
+- 2026-12-15 09:04 create_scl_block blockName=ZZ_VCI_TEST2, folder=ZZ_VCI_TEST
+- 2026-12-15 09:04 add_tags_bulk tableName=ZZ_VCI_TAGS, tagLines=ZZ_VCI_T1|Bool|%M990.0|scratch; ZZ_VCI_T2|Bool|%M990.1|scratch
+- 2026-12-15 09:04 import_block_xml filePath=C:\Users\XYZ\AppData\Local\Temp\claude\s\217023688551\scratchpad\vci_ws\ZZ_VCI_TEST\ZZ_VCI_TEST2.xml
+- 2026-12-15 09:04 rename_tag_table tableName=ZZ_VCI_TAGS, newName=ZZ_VCI_TAGS_RENAMED
+- 2026-12-15 09:04 edit_tags tagLines=ZZ_VCI_T1 | name=ZZ_VCI_T1_NEW
+- 2026-12-15 09:04 import_tag_table_xml filePath=C:\Users\XYZ\AppData\Local\Temp\claude\s\217023688551\scratchpad\vci_ws\PLC tags\ZZ_VCI_TAGS.xml
+- 2026-12-15 09:04 edit_tags tagLines=ZZ_VCI_T2 | comment=edited in place
+- 2026-12-15 09:04 create_tag_table tableName=ZZ_VCI_FREE
+- 2026-12-15 09:04 rename_tag_table tableName=ZZ_VCI_FREE, newName=ZZ_VCI_FREE2
+- 2026-12-15 09:05 import_block_xml filePath=C:\Users\XYZ\AppData\Local\Temp\claude\s\217023688551\scratchpad\vci_ws\ZZ_VCI_TEST\ZZ_VCI_TEST2.xml
+- 2026-12-15 09:05 delete_block blockName=ZZ_VCI_TEST2
+- 2026-12-15 09:05 delete_tag_table tableName=ZZ_VCI_TAGS
+- 2026-12-15 09:05 delete_tag_table tableName=ZZ_VCI_FREE2
+- 2026-12-15 09:05 delete_external_source sourceName=ZZ_VCI_TEST2
+- 2026-12-15 09:05 delete_external_source sourceName=ZZ_VCI_TEST
+- 2026-12-15 08:20 Added server instructions and a VCI guard (import_block_xml, import_tag_table_xml overwrite, rename_tag_table, rename_tag_table_folder, edit_tags rename now refuse VCI-mapped objects unless allowBreakVci=true) so export/import no longer silently breaks mappings; tested on scratch FC/tag tables in a temporary workspace, all since deleted (empty folder ZZ_VCI_TEST remains in the project; the forced import left a dangling mapping, confirming the break).

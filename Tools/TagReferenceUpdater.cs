@@ -112,6 +112,23 @@ internal sealed class TagReferenceUpdater
         return string.Join(" | ", parts);
     }
 
+    /// <summary>The program blocks that use the tag (what a rename would re-import). Empty if the cross references cannot be read.</summary>
+    public static List<PlcBlock> FindReferencingBlocks(PlcSoftware plc, PlcTag tag)
+    {
+        var blocks = new List<PlcBlock>();
+        try
+        {
+            foreach (var name in FindReferencingBlockNames(tag))
+                if (FindBlock(plc.BlockGroup, name) is { } block)
+                    blocks.Add(block);
+        }
+        catch
+        {
+            // Prepare() reports unreadable cross references; here an empty list just means nothing extra to check.
+        }
+        return blocks;
+    }
+
     private static List<string> FindReferencingBlockNames(PlcTag tag)
     {
         var names = new List<string>();

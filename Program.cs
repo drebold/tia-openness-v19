@@ -13,6 +13,15 @@ public class Program
     // Must be registered before any Openness type is touched.
     private const string OpennessDir = @"C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19";
 
+    // Sent to every MCP client, so it applies from any folder.
+    private const string ServerInstructions =
+        "TIA Portal Openness (V19). VERSION CONTROL: before editing blocks or tag tables, call vci_list to see whether the project " +
+        "has VCI workspaces. If the object is mapped, do NOT use export/import to change it (import_block_xml, import_tag_table_xml " +
+        "with overwrite, rename_tag_table, rename_tag_table_folder, edit_tags renames): replacing an object breaks its VCI mapping. " +
+        "Instead edit the mapped file in the workspace folder, call vci_sync with direction WorkspaceToProject, then compile. " +
+        "Those tools refuse mapped objects with a BLOCKED message unless allowBreakVci=true; when you see BLOCKED, ask the user " +
+        "before overriding, and never set allowBreakVci on your own.";
+
     public static async Task Main(string[] args)
     {
         AppDomain.CurrentDomain.AssemblyResolve += (_, resolveArgs) =>
@@ -33,7 +42,7 @@ public class Program
         builder.Services.AddSingleton<TiaSession>();
 
         builder.Services
-            .AddMcpServer()
+            .AddMcpServer(options => options.ServerInstructions = ServerInstructions)
             .WithStdioServerTransport()
             .WithToolsFromAssembly(); // auto-discovers [McpServerToolType] classes in Tools/
 

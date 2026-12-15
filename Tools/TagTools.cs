@@ -159,13 +159,16 @@ public static class TagTools
         "re-imports the tag's whole table from edited XML. Blocks that use the tag are found through cross references, " +
         "patched and re-imported (Override) so they keep compiling; set updateBlocks=false to skip that. Returns one " +
         "result line per tag listing what was applied and " +
-        "what failed, so one bad field doesn't stop the rest.")]
+        "what failed, so one bad field doesn't stop the rest. A rename replaces the table and the blocks that use the " +
+        "tag, which breaks their VCI mappings: if any of them is mapped in a VCI workspace the rename is refused " +
+        "(BLOCKED) unless allowBreakVci=true; ask the user before overriding. Other fields are not affected.")]
     public static string EditTags(
         TiaSession session,
         [Description("One tag per line: CurrentName | key=value | key=value ...")] string tagLines,
         [Description("Optional tag table to look in. Omit to search every tag table of the PLC (tag names are unique per PLC).")] string? tableName = null,
         [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null,
-        [Description("On a rename, also update the blocks that use the tag (default true)")] bool updateBlocks = true)
+        [Description("On a rename, also update the blocks that use the tag (default true)")] bool updateBlocks = true,
+        [Description("Rename even though the table or a using block is mapped in VCI, which breaks those mappings. Only set this after the user agreed. Default false.")] bool allowBreakVci = false)
     {
         try
         {
@@ -178,7 +181,7 @@ public static class TagTools
             {
                 var line = rawLine.Trim();
                 if (line.Length == 0) continue;
-                results.Add(EditOneTag(line, plc, onlyTable, languages, updateBlocks));
+                results.Add(EditOneTag(line, session.Project, plc, onlyTable, languages, updateBlocks, allowBreakVci));
             }
             return results.Count == 0 ? "ERROR: no tag lines given." : string.Join("\n", results);
         }
@@ -191,7 +194,7 @@ public static class TagTools
     private static readonly string[] EditKeys =
         { "name", "comment", "type", "address", "hmiaccessible", "hmivisible", "hmiwritable" };
 
-    private static string EditOneTag(string line, PlcSoftware plc, PlcTagTable? onlyTable, LanguageSettings languages, bool updateBlocks)
+    private static string EditOneTag(string line, Project project, PlcSoftware plc, PlcTagTable? onlyTable, LanguageSettings languages, bool updateBlocks, bool allowBreakVci)
     {
         var parts = line.Split('|');
         var tagName = parts[0].Trim();
@@ -219,6 +222,18 @@ public static class TagTools
         var tag = onlyTable != null ? onlyTable.Tags.Find(tagName) : FindTagInAllTables(plc.TagTableGroup, tagName);
         if (tag == null)
             return $"ERROR on '{tagName}': tag not found" + (onlyTable != null ? $" in table '{onlyTable.Name}'." : " in any tag table.");
+
+        // A rename replaces the tag's table and every block that uses the tag; check those for VCI mappings first,
+        // so nothing (not even the other fields on this line) is changed when it is blocked.
+        if (fields.Any(f => f.Key == "name") && tag.Parent is PlcTagTable ownerTable)
+        {
+            var affected = new List<IEngineeringObject?> { ownerTable };
+            if (updateBlocks)
+                affected.AddRange(TagReferenceUpdater.FindReferencingBlocks(plc, tag));
+            var blocked = VciGuard.Check(project, $"Renaming tag '{tagName}'", affected, allowBreakVci);
+            if (blocked != null)
+                return $"ERROR on '{tagName}': {blocked}";
+        }
 
         var applied = new List<string>();
         var failed = new List<string>();

@@ -51,17 +51,22 @@ public static class TagTableTools
     [McpServerTool, Description(
         "Renames a PLC tag table. Tags keep their names, so blocks are not affected. Openness V19 cannot set the name " +
         "directly, so the table is exported, deleted and re-imported under the new name (restored if that fails). " +
-        "The default tag table cannot be renamed.")]
+        "The default tag table cannot be renamed. The table is replaced, which breaks its VCI mapping: if it is mapped in a " +
+        "VCI workspace the call is refused (BLOCKED) unless allowBreakVci=true; ask the user before overriding.")]
     public static string RenameTagTable(
         TiaSession session,
         [Description("Current name of the tag table (may be inside a folder)")] string tableName,
         [Description("New name for the tag table")] string newName,
-        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null)
+        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null,
+        [Description("Replace the table even though it is mapped in VCI, which breaks the mapping. Only set this after the user agreed. Default false.")] bool allowBreakVci = false)
     {
         try
         {
             var plc = FindPlcSoftware(session.Project, plcName);
             var table = RequireTagTable(plc, tableName);
+            var blocked = VciGuard.Check(session.Project, $"Renaming tag table '{tableName}'", new IEngineeringObject?[] { table }, allowBreakVci);
+            if (blocked != null)
+                return blocked;
             var renamed = RewriteTagTable(table, newName, null); // V19: PlcTagTable.Name is read-only
             return $"OK: renamed tag table '{tableName}' to '{renamed.Name}'.";
         }
@@ -127,12 +132,15 @@ public static class TagTableTools
     [McpServerTool, Description(
         "Renames a tag table folder under 'PLC tags'. Only the last level of the path is renamed. Openness V19 cannot " +
         "set the name directly, so the tables are exported, the folder is recreated under the new name and the tables " +
-        "are re-imported (restored if that fails). Tag names do not change, so blocks are not affected.")]
+        "are re-imported (restored if that fails). Tag names do not change, so blocks are not affected. Every table in the " +
+        "folder is replaced, which breaks their VCI mappings: if any is mapped in a VCI workspace the call is refused " +
+        "(BLOCKED) unless allowBreakVci=true; ask the user before overriding.")]
     public static string RenameTagTableFolder(
         TiaSession session,
         [Description("Path of the folder to rename, e.g. 'IO/Cabinet1'")] string folderPath,
         [Description("New name for the folder (a single name, not a path)")] string newName,
-        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null)
+        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null,
+        [Description("Replace the tables even though some are mapped in VCI, which breaks those mappings. Only set this after the user agreed. Default false.")] bool allowBreakVci = false)
     {
         try
         {
@@ -141,6 +149,10 @@ public static class TagTableTools
             var plc = FindPlcSoftware(session.Project, plcName);
             var folder = FindTagTableFolder(plc.TagTableGroup, folderPath, create: false)
                          ?? throw new InvalidOperationException($"No tag table folder '{folderPath}' found.");
+            var affected = AllTagTables(folder).Select(t => (IEngineeringObject?)t.Table).Append(folder);
+            var blocked = VciGuard.Check(session.Project, $"Renaming tag table folder '{folderPath}'", affected.ToList(), allowBreakVci);
+            if (blocked != null)
+                return blocked;
             var moved = RenameTagTableFolderViaXml(folder, newName); // V19: PlcTagTableUserGroup.Name is read-only
             return $"OK: renamed folder '{folderPath}' to '{newName}' ({moved} tag tables moved).";
         }
@@ -220,13 +232,16 @@ public static class TagTableTools
         "comes from the file. If a table with that name is in the target folder, the import fails unless overwrite is " +
         "true, which replaces it. Overwrite only replaces a table in the same folder: a same-named table in another " +
         "folder always makes the import fail, because table names and tag names are unique per PLC. To move a table " +
-        "into another folder: export it, delete it, then import it with folder (keep the file in case the import fails).")]
+        "into another folder: export it, delete it, then import it with folder (keep the file in case the import fails). " +
+        "Overwriting replaces the table, which breaks its VCI mapping: if the table is mapped in a VCI workspace the call is " +
+        "refused (BLOCKED) unless allowBreakVci=true; ask the user before overriding.")]
     public static string ImportTagTableXml(
         TiaSession session,
         [Description("Full path of the .xml file to import")] string filePath,
         [Description("Optional tag table folder path, e.g. 'IO/Cabinet1'. Missing folders are created. Omit for the root of 'PLC tags'")] string? folder = null,
         [Description("Replace a tag table of the same name in the target folder (default false)")] bool overwrite = false,
-        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null)
+        [Description("Optional PLC device name; omit if there's only one PLC")] string? plcName = null,
+        [Description("Replace the table even though it is mapped in VCI, which breaks the mapping. Only set this after the user agreed. Default false.")] bool allowBreakVci = false)
     {
         try
         {
@@ -239,6 +254,15 @@ public static class TagTableTools
                 ? plc.TagTableGroup
                 : FindTagTableFolder(plc.TagTableGroup, folder!, create: true)!;
 
+            if (overwrite)
+            {
+                var existing = ReadTagTableNamesFromXml(filePath)
+                    .Select(n => (IEngineeringObject?)target.TagTables.Find(n)).ToList();
+                var blocked = VciGuard.Check(session.Project, "Importing with overwrite", existing, allowBreakVci);
+                if (blocked != null)
+                    return blocked;
+            }
+
             var imported = target.TagTables.Import(file, overwrite ? ImportOptions.Override : ImportOptions.None);
             var names = imported.Select(t => $"'{t.Name}' ({t.Tags.Count} tags, {t.UserConstants.Count} user constants)");
             return $"OK: imported {string.Join(", ", names)}" +
@@ -247,6 +271,23 @@ public static class TagTableTools
         catch (Exception ex)
         {
             return ErrorText(ex);
+        }
+    }
+
+    /// <summary>Names of the tag tables in an exported XML file: Document/SW.Tags.PlcTagTable/AttributeList/Name.</summary>
+    private static List<string> ReadTagTableNamesFromXml(string filePath)
+    {
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Load(filePath);
+            return doc.Root?.Elements().Where(e => e.Name.LocalName == "SW.Tags.PlcTagTable")
+                .Select(t => t.Elements().FirstOrDefault(e => e.Name.LocalName == "AttributeList")
+                    ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value.Trim())
+                .Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToList() ?? new List<string>();
+        }
+        catch (System.Xml.XmlException)
+        {
+            return new List<string>();
         }
     }
 

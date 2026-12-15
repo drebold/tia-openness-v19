@@ -64,6 +64,12 @@ do to your project and what it isn't.
 | | `vci_sync` | Syncs mappings in one direction (`ProjectToWorkspace` or `WorkspaceToProject`), applying only the ones that differ, in place, so the mapping is kept (unlike export/import). Skips mappings where the other side has the change unless `force`. `dryRun` and a path filter are available. An inconsistent block cannot be exported, so compile it first; after `WorkspaceToProject` the changed blocks need a compile. |
 | | `vci_delete` | Removes one mapping, or a whole workspace, from the project. Files on disk and project objects are left alone. |
 
+**VCI guard.** Replacing a block or tag table breaks its VCI mapping. `import_block_xml`, `import_tag_table_xml`
+(with `overwrite`), `rename_tag_table`, `rename_tag_table_folder` and `edit_tags` (renames, which also re-import the
+blocks that use the tag) therefore refuse objects that are mapped in a VCI workspace and return `BLOCKED`, unless
+`allowBreakVci=true` is passed. The server also tells every client (MCP server instructions) to edit the mapped file
+and use `vci_sync` instead. Unmapped objects behave as before.
+
 **Project-tree device folders** are fully supported: every tool that locates a PLC or device by
 name (or with none given) searches project-tree folders recursively, not just the ungrouped
 top level — so a PLC or drive organized into a folder in the TIA Portal project tree is found

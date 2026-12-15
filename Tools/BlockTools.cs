@@ -260,12 +260,15 @@ public static class BlockTools
         "Imports a GlobalDB (or any block) from a TIA Portal interchange XML file on disk. " +
         "Write the XML file first using your file tools, then call this to create or overwrite the block in TIA Portal. " +
         "Use export_block_xml on an existing DB to understand the required XML structure, then generate a modified version. " +
-        "Without folder, a block that already exists stays in its current folder; a new block goes to the root block folder.")]
+        "Without folder, a block that already exists stays in its current folder; a new block goes to the root block folder. " +
+        "Overwriting replaces the block, which breaks its VCI mapping: if the block is mapped in a VCI workspace the call is " +
+        "refused (BLOCKED) unless allowBreakVci=true. Prefer editing the mapped file and vci_sync; ask the user before overriding.")]
     public static string ImportBlockXml(
         TiaSession session,
         [Description("Full path to the XML file to import")] string filePath,
         [Description("Optional PLC device name")] string? plcName = null,
-        [Description("Optional block folder path, e.g. 'Motors/Cabinet1'. Missing folders are created. Omit to keep an existing block in its current folder (new blocks go to the root block folder)")] string? folder = null)
+        [Description("Optional block folder path, e.g. 'Motors/Cabinet1'. Missing folders are created. Omit to keep an existing block in its current folder (new blocks go to the root block folder)")] string? folder = null,
+        [Description("Replace the block even though it is mapped in VCI, which breaks the mapping. Only set this after the user agreed. Default false.")] bool allowBreakVci = false)
     {
         try
         {
@@ -274,6 +277,13 @@ public static class BlockTools
                 return $"ERROR: File not found: {filePath}";
 
             var plc = FindPlcSoftware(session.Project, plcName);
+
+            var importName = ReadBlockNameFromXml(filePath);
+            var existing = importName == null ? null : FindBlock(plc.BlockGroup, importName);
+            var blocked = VciGuard.Check(session.Project, $"Importing '{importName}'", new IEngineeringObject?[] { existing }, allowBreakVci);
+            if (blocked != null)
+                return blocked;
+
             PlcBlockGroup targetGroup;
             if (folder != null)
             {
@@ -283,8 +293,6 @@ public static class BlockTools
             {
                 // Override replaces the block wherever it is, but the result lands in the group we import into.
                 // Import into the existing block's own folder so an export/edit/import round trip doesn't move it.
-                var blockName = ReadBlockNameFromXml(filePath);
-                var existing = blockName == null ? null : FindBlock(plc.BlockGroup, blockName);
                 targetGroup = existing?.Parent as PlcBlockGroup ?? plc.BlockGroup;
             }
 
