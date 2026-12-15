@@ -1,0 +1,3 @@
+- 2026-12-15 07:42 create_scl_block blockName=ZZ_VCI_TEST, folder=ZZ_VCI_TEST
+- 2026-12-15 07:43 delete_block blockName=ZZ_VCI_TEST
+- 2026-12-15 08:00 Added VCI tools (vci_list, vci_status, vci_create_workspace, vci_map_objects, vci_sync, vci_delete) to the MCP so blocks can be edited via workspace files and synced in place, keeping VCI mappings that export/import breaks; tested on a scratch FC (ZZ_VCI_TEST, since deleted, its empty folder remains in the project) in a temporary workspace (since deleted).
