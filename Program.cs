@@ -20,7 +20,9 @@ public class Program
         "with overwrite, rename_tag_table, rename_tag_table_folder, edit_tags renames): replacing an object breaks its VCI mapping. " +
         "Instead edit the mapped file in the workspace folder, call vci_sync with direction WorkspaceToProject, then compile. " +
         "Those tools refuse mapped objects with a BLOCKED message unless allowBreakVci=true; when you see BLOCKED, ask the user " +
-        "before overriding, and never set allowBreakVci on your own.";
+        "before overriding, and never set allowBreakVci on your own. If the project has VCI workspaces but the block you are about " +
+        "to change is in none of them (export_block_xml and export_block_as_scl then add a NOTE), ask the user whether to add it " +
+        "(vci_map_objects) before you change it; never add it without asking.";
 
     public static async Task Main(string[] args)
     {

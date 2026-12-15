@@ -19,3 +19,8 @@
 - 2026-12-15 09:05 delete_external_source sourceName=ZZ_VCI_TEST2
 - 2026-12-15 09:05 delete_external_source sourceName=ZZ_VCI_TEST
 - 2026-12-15 08:20 Added server instructions and a VCI guard (import_block_xml, import_tag_table_xml overwrite, rename_tag_table, rename_tag_table_folder, edit_tags rename now refuse VCI-mapped objects unless allowBreakVci=true) so export/import no longer silently breaks mappings; tested on scratch FC/tag tables in a temporary workspace, all since deleted (empty folder ZZ_VCI_TEST remains in the project; the forced import left a dangling mapping, confirming the break).
+- 2026-12-15 09:19 create_scl_block blockName=ZZ_VCI_TEST3, folder=ZZ_VCI_TEST
+- 2026-12-15 09:19 import_block_xml filePath=C:\Users\XYZ\AppData\Local\Temp\tia-openness-export\ZZ_VCI_TEST3.xml
+- 2026-12-15 09:19 delete_block blockName=ZZ_VCI_TEST3
+- 2026-12-15 09:19 delete_external_source sourceName=ZZ_VCI_TEST3
+- 2026-12-15 08:30 Block exports/imports now add a NOTE when the project has VCI workspaces but the block is in none (so the user is asked whether to map it first); tested on scratch FC ZZ_VCI_TEST3 (unmapped: note on export and import; mapped: no note), block, workspace and source since deleted.

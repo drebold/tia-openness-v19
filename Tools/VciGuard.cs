@@ -13,6 +13,37 @@ internal static class VciGuard
 {
     private const int MaxListed = 5;
 
+    /// <summary>
+    /// When the project has VCI workspaces but this block is in none of them, returns a NOTE telling the caller to ask
+    /// the user whether to add it before changing it (so the change can go through vci_sync). Null when there are no
+    /// workspaces, the block is mapped, or VCI cannot be read. Advisory only: it never blocks a tool.
+    /// </summary>
+    /// <param name="afterwards">True when the block has already been replaced (import), so the wording is retrospective.</param>
+    internal static string? UnmappedNote(Project project, IEngineeringObject? block, string blockName, bool afterwards)
+    {
+        if (block == null) return null;
+        try
+        {
+            var vci = project.GetService<VersionControlInterface>();
+            if (vci == null) return null;
+            var workspaces = VciTools.AllWorkspaces(vci.WorkspaceGroup).Select(w => w.Workspace).ToList();
+            if (workspaces.Count == 0) return null;
+            if (workspaces.Any(ws => ws.Mappings.Find(block) != null)) return null;
+
+            var names = string.Join(", ", workspaces.Select(w => $"'{w.Name}'"));
+            return afterwards
+                ? $"NOTE: block '{blockName}' is not mapped in any VCI workspace (this project has: {names}), so this import could not " +
+                  $"keep a mapping. Ask the user whether to add it now (vci_map_objects kind=Block names={blockName}), so later edits can use vci_sync. Do not add it without asking."
+                : $"NOTE: block '{blockName}' is not mapped in any VCI workspace (this project has: {names}). If you are going to change it, " +
+                  $"first ask the user whether to add it to a workspace (vci_map_objects kind=Block names={blockName}), then edit its mapped file " +
+                  "and use vci_sync instead of import_block_xml. Do not add it without asking.";
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <returns>A BLOCKED message, or null when the tool may proceed.</returns>
     internal static string? Check(Project project, string action, IEnumerable<IEngineeringObject?> objects, bool allowBreakVci)
     {

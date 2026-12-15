@@ -61,7 +61,9 @@ public static class BlockTools
 
             block.Export(new FileInfo(exportPath), ExportOptions.WithDefaults);
 
-            return File.ReadAllText(exportPath);
+            var xml = File.ReadAllText(exportPath);
+            var note = VciGuard.UnmappedNote(session.Project, block, blockName, afterwards: false);
+            return note == null ? xml : note + "\n" + xml;
         }
         catch (Exception ex)
         {
@@ -124,8 +126,9 @@ public static class BlockTools
                 ? "No unsupported elements."
                 : $"UNSUPPORTED ({result.Unsupported.Count}):\n" + string.Join("\n", result.Unsupported);
 
+            var vciNote = VciGuard.UnmappedNote(session.Project, block, blockName, afterwards: false);
             if (createAs == null)
-                return compileNote + result.Scl + "\n\n// " + report.Replace("\n", "\n// ");
+                return (vciNote == null ? "" : "// " + vciNote + "\n") + compileNote + result.Scl + "\n\n// " + report.Replace("\n", "\n// ");
 
             if (plc.BlockGroup.Blocks.Find(createAs) != null)
                 throw new InvalidOperationException($"Block '{createAs}' already exists. Pick a different name.");
@@ -147,6 +150,7 @@ public static class BlockTools
                 report,
             };
             AppendCompilerMessages(compiled.Messages, lines, "  ");
+            if (vciNote != null) lines.Add(vciNote);
             return string.Join("\n", lines);
         }
         catch (Exception ex)
@@ -296,12 +300,16 @@ public static class BlockTools
                 targetGroup = existing?.Parent as PlcBlockGroup ?? plc.BlockGroup;
             }
 
+            // Look before importing: afterwards the replaced block object is gone. Only an existing block can be unmapped.
+            var unmappedNote = VciGuard.UnmappedNote(session.Project, existing, importName ?? "", afterwards: true);
+
             targetGroup.Blocks.Import(file, ImportOptions.Override);
 
             var location = BlockFolderPath(targetGroup);
-            return location.Length == 0
+            var imported = location.Length == 0
                 ? $"Imported block from {filePath} into the root block folder."
                 : $"Imported block from {filePath} into '{location}'.";
+            return unmappedNote == null ? imported : imported + "\n" + unmappedNote;
         }
         catch (Exception ex)
         {

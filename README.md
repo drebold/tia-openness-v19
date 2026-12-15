@@ -68,7 +68,9 @@ do to your project and what it isn't.
 (with `overwrite`), `rename_tag_table`, `rename_tag_table_folder` and `edit_tags` (renames, which also re-import the
 blocks that use the tag) therefore refuse objects that are mapped in a VCI workspace and return `BLOCKED`, unless
 `allowBreakVci=true` is passed. The server also tells every client (MCP server instructions) to edit the mapped file
-and use `vci_sync` instead. Unmapped objects behave as before.
+and use `vci_sync` instead. Unmapped objects behave as before, except that when the project has VCI workspaces and a
+block is in none of them, `export_block_xml`, `export_block_as_scl` and `import_block_xml` add a `NOTE` telling the
+caller to ask the user whether to add the block (`vci_map_objects`) before changing it. The note never blocks the tool.
 
 **Project-tree device folders** are fully supported: every tool that locates a PLC or device by
 name (or with none given) searches project-tree folders recursively, not just the ungrouped
