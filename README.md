@@ -27,7 +27,13 @@ do to your project and what it isn't.
 | | `create_scl_block` | Creates a new block from SCL source, via the same "external source" import mechanism the TIA Portal UI uses. Optional `folder` (e.g. `Motors/Cabinet1`) places the block in a program block folder, creating missing levels. Refuses to overwrite an existing block, so it never destroys logic that's already there. |
 | | `import_block_xml` | Imports any block (most commonly a GlobalDB) from a hand- or Claude-written interchange XML file on disk. Optional `folder` (e.g. `Motors/Cabinet1`) imports it into a program block folder, creating missing levels. Overwrites if the block already exists. |
 | | `compile_block` | Compiles a single block and returns the compiler's state, counts and every message with its path. |
+| | `compile_software` | Compiles a PLC's software (incremental) and returns state, counts and all messages. |
+| | `compile_hardware` | Compiles a device's hardware, or one device item's hardware (`itemName`/`itemPath`). |
+| | `compile_plc` | Compiles a whole PLC device, hardware and software. |
+| | `compile_folder` | Compiles a block folder (or, with `types=true`, a PLC data type folder), subfolders included. |
+| | `compile_project` | Compiles every compilable device in the project, one summary per device. |
 | | `export_block_as_scl` | Exports a LAD or FBD block and converts it to SCL inside the server, without the XML entering the conversation. Returns the SCL and a list of anything unsupported. With `createAs`, creates the SCL as a new block, compiles it, and returns the messages. |
+| | `rename_block` | Renames an OB, FB, FC or DB. TIA rejects invalid or taken names. |
 | | `delete_block` | Deletes an OB, FB, FC or DB. `confirmName` must equal `blockName`. Use it to remove a LAD or FBD block after its SCL replacement compiles. |
 | | `delete_external_source` | Deletes an external source file (an SCL file added by `create_scl_block` or `export_block_as_scl` with `createAs`). Deleting a block leaves its source behind, so use this to clean up. `confirmName` must equal `sourceName`. |
 | **Hardware configuration** | `find_hardware_catalog` | Searches the TIA Portal hardware catalog by order number or free text and returns the exact `TypeIdentifier` string the add/plug tools need. Use this instead of guessing version suffixes — they almost never match by guesswork. |

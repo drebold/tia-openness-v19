@@ -328,6 +328,30 @@ public static class BlockTools
     }
 
     [McpServerTool, Description(
+        "Renames a program block (OB, FB, FC or DB). TIA applies the same naming rules as in the editor and rejects " +
+        "a name that is already taken. Compile afterwards and check the callers.")]
+    public static string RenameBlock(
+        TiaSession session,
+        [Description("Current name of the block")] string blockName,
+        [Description("New name of the block")] string newName,
+        [Description("Optional PLC device name")] string? plcName = null)
+    {
+        try
+        {
+            var plc = FindPlcSoftware(session.Project, plcName);
+            var block = FindBlock(plc.BlockGroup, blockName)
+                ?? throw new InvalidOperationException($"Block '{blockName}' not found.");
+
+            block.Name = newName;
+            return $"OK: renamed {block.GetType().Name} '{blockName}' to '{block.Name}'.";
+        }
+        catch (Exception ex)
+        {
+            return ErrorText(ex);
+        }
+    }
+
+    [McpServerTool, Description(
         "Deletes a program block (OB, FB, FC or DB) from the PLC, e.g. a LAD or FBD block once its SCL replacement " +
         "is in place. Requires confirmName to equal blockName, so a typo cannot delete the wrong block. Check " +
         "get_cross_references first: other blocks that still call the deleted block will break. TIA refuses to " +
@@ -387,7 +411,7 @@ public static class BlockTools
     }
 
     /// <summary>Adds every compiler message, including nested ones, as 'State Path: Description' lines.</summary>
-    private static void AppendCompilerMessages(Siemens.Engineering.Compiler.CompilerResultMessageComposition messages, List<string> lines, string indent)
+    internal static void AppendCompilerMessages(Siemens.Engineering.Compiler.CompilerResultMessageComposition messages, List<string> lines, string indent)
     {
         foreach (var message in messages)
         {
