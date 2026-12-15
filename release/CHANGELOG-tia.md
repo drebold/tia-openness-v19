@@ -24,3 +24,4 @@
 - 2026-12-15 09:19 delete_block blockName=ZZ_VCI_TEST3
 - 2026-12-15 09:19 delete_external_source sourceName=ZZ_VCI_TEST3
 - 2026-12-15 08:30 Block exports/imports now add a NOTE when the project has VCI workspaces but the block is in none (so the user is asked whether to map it first); tested on scratch FC ZZ_VCI_TEST3 (unmapped: note on export and import; mapped: no note), block, workspace and source since deleted.
+- 2026-12-15 10:42 vci_status and vci_sync got timeBudgetSeconds (default 40) and vci_sync a refresh option (default on only with pathContains); tested read-only on the user's project: unfiltered dry run stopped at 63 of 154 mappings (GetStatus itself ~0.6 s each), no project changes.

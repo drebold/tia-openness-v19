@@ -50,7 +50,8 @@ public static class VciTools
         [Description("Only this workspace (name). Optional; default all workspaces.")] string? workspaceName = null,
         [Description("Recalculate mappings whose state is Unknown (UpdateStatus). Default false.")] bool refresh = false,
         [Description("Also list mappings that are Equal (default false: only differences and unknowns, plus a count)")] bool includeEqual = false,
-        [Description("Maximum result lines (default 500)")] int maxResults = 500)
+        [Description("Maximum result lines (default 500)")] int maxResults = 500,
+        [Description("Stop reading further mappings after this many seconds and report partial results (default 40, to stay under the MCP request timeout). TIA compares file against project per mapping, which takes seconds for big blocks.")] int timeBudgetSeconds = 40)
     {
         try
         {
@@ -59,6 +60,10 @@ public static class VciTools
             var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
             var truncated = false;
             var workspaces = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var scanned = 0;
+            var total = 0;
+            var outOfTime = false;
 
             foreach (var (path, ws) in AllWorkspaces(vci.WorkspaceGroup))
             {
@@ -66,6 +71,9 @@ public static class VciTools
                 workspaces++;
                 foreach (WorkspaceMapping mapping in ws.Mappings)
                 {
+                    total++;
+                    if (outOfTime || clock.Elapsed.TotalSeconds >= timeBudgetSeconds) { outOfTime = true; continue; }
+                    scanned++;
                     var (state, details) = ReadState(mapping, refresh);
                     counts[state] = counts.TryGetValue(state, out var n) ? n + 1 : 1;
                     if (state == "Equal" && !includeEqual) continue;
@@ -81,7 +89,8 @@ public static class VciTools
 
             var summary = counts.Count == 0 ? "no mappings" : string.Join(", ", counts.Select(kv => $"{kv.Key}={kv.Value}"));
             var body = lines.Count == 0 ? "Nothing to report." : string.Join("\n", lines);
-            return body + $"\n({summary}{(truncated ? $"; truncated at {maxResults} lines" : "")})";
+            return body + $"\n({summary}{(truncated ? $"; truncated at {maxResults} lines" : "")})" +
+                (outOfTime ? $"\nTIME BUDGET of {timeBudgetSeconds}s reached: read {scanned} of {total} mappings. Narrow with workspaceName or raise timeBudgetSeconds." : "");
         }
         catch (Exception ex)
         {
@@ -225,7 +234,9 @@ public static class VciTools
         "project's objects to the files) or WorkspaceToProject (apply the files to the project objects). Only mappings " +
         "that differ are synced; Equal ones are skipped. A mapping whose changed side is the opposite of the direction " +
         "(e.g. WorkspaceToProject but the project object changed) is skipped, since the sync would discard those " +
-        "changes, unless force is true. Unknown mappings are recalculated first and skipped if still unknown. " +
+        "changes, unless force is true. Unknown mappings are skipped unless they are recalculated (refresh; on by default only when pathContains is " +
+        "given, because recalculating compares file and project per mapping and takes seconds for big blocks). " +
+        "An unfiltered call scans every mapping and stops at timeBudgetSeconds, reporting how many it reached. " +
         "dryRun lists what would be synced. After WorkspaceToProject the changed blocks need a compile. " +
         "Line format: result, relative path, state before -> after.")]
     public static string VciSync(
@@ -235,10 +246,17 @@ public static class VciTools
         [Description("Only mappings whose relative path contains this text (case-insensitive), e.g. a block name or folder. Optional.")] string? pathContains = null,
         [Description("Sync even when the opposite side has the change (overwrites those changes). Default false.")] bool force = false,
         [Description("Only report what would be synced. Default false.")] bool dryRun = false,
-        [Description("Maximum result lines (default 500)")] int maxResults = 500)
+        [Description("Maximum result lines (default 500)")] int maxResults = 500,
+        [Description("Recalculate Unknown mappings before syncing. Default: true when pathContains is given, otherwise false (Unknown ones are then skipped).")] bool? refresh = null,
+        [Description("Stop after this many seconds and report how many mappings were reached (default 40, to stay under the MCP request timeout). Re-run with pathContains to continue.")] int timeBudgetSeconds = 40)
     {
         try
         {
+            var doRefresh = refresh ?? (pathContains != null);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var scanned = 0;
+            var total = 0;
+            var outOfTime = false;
             if (!Enum.TryParse<SynchronizationMode>(direction.Trim(), true, out var mode) || !Enum.IsDefined(typeof(SynchronizationMode), mode))
                 throw new InvalidOperationException("direction must be ProjectToWorkspace or WorkspaceToProject.");
 
@@ -260,13 +278,16 @@ public static class VciTools
             {
                 var rel = SafeRelPath(mapping);
                 if (pathContains != null && rel.IndexOf(pathContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                total++;
+                if (outOfTime || clock.Elapsed.TotalSeconds >= timeBudgetSeconds) { outOfTime = true; continue; }
+                scanned++;
                 try
                 {
-                    var (state, details) = ReadState(mapping, true);
+                    var (state, details) = ReadState(mapping, doRefresh);
                     if (state == "Equal") { Add("EQUAL", ""); continue; }
                     if (state == "Unknown" || state == "NoStatusService")
                     {
-                        Add("SKIP", $"SKIP\t{OneLine(rel)}\t{state} {details}");
+                        Add("SKIP", $"SKIP\t{OneLine(rel)}\t{state} {details}{(doRefresh ? "" : " (not recalculated; use pathContains or refresh=true)")}");
                         continue;
                     }
                     var missing = state == "WorkspaceFileMissing";
@@ -302,7 +323,8 @@ public static class VciTools
 
             var summary = counts.Count == 0 ? "no mappings matched" : string.Join(", ", counts.Select(kv => $"{kv.Key}={kv.Value}"));
             var body = lines.Count == 0 ? "Nothing to sync." : string.Join("\n", lines);
-            return body + $"\n({mode} in '{ws.Name}': {summary}{(truncated ? $"; truncated at {maxResults} lines" : "")})";
+            return body + $"\n({mode} in '{ws.Name}': {summary}{(truncated ? $"; truncated at {maxResults} lines" : "")})" +
+                (outOfTime ? $"\nTIME BUDGET of {timeBudgetSeconds}s reached: handled {scanned} of {total} matching mappings. Narrow with pathContains, or raise timeBudgetSeconds." : "");
         }
         catch (Exception ex)
         {
