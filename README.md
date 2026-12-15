@@ -51,6 +51,12 @@ do to your project and what it isn't.
 | **PLC tags** | `create_tag_table` | Creates a new, empty PLC tag table. |
 | | `add_tags_bulk` | Creates many tags at once in an existing table from a simple pipe-delimited text format (`Name\|DataType\|LogicalAddress\|Comment`), one line per tag. Returns per-line success/failure so a single bad row doesn't abort the whole batch. |
 | | `edit_tags` | Edits existing tags in bulk: rename, comment (editing language or a given culture), data type, address and HMI flags. One line per tag with only the fields to change, e.g. `Motor1_Run \| name=M1_Run \| comment=Runs motor 1`. Searches every tag table unless one is given. Returns per-tag applied/failed fields. |
+| **Version control (VCI)** | `vci_list` | Lists the Version Control Interface structure: user groups, workspaces (root folder, language) and each workspace's mappings (relative file path → linked project object). Read-only. |
+| | `vci_status` | Reads each mapping's sync state: `Equal`, `Unequal` (with which side changed: `ProjectObjectChanged` / `WorkspaceFileChanged`), `WorkspaceFileMissing` or `Unknown`. Lists only differences unless `includeEqual`. `refresh` recalculates mappings that are `Unknown`. |
+| | `vci_create_workspace` | Creates a workspace for a root folder on disk, optionally with a language and inside a (nested) user group. The root folder itself is not created. |
+| | `vci_map_objects` | Maps blocks, tag tables or PLC data types (by name, or `*`) to files in a workspace. File paths mirror the project folder tree (`\Folder\Name.xml`). Objects already mapped are skipped. |
+| | `vci_sync` | Syncs mappings in one direction (`ProjectToWorkspace` or `WorkspaceToProject`), applying only the ones that differ, in place, so the mapping is kept (unlike export/import). Skips mappings where the other side has the change unless `force`. `dryRun` and a path filter are available. An inconsistent block cannot be exported, so compile it first; after `WorkspaceToProject` the changed blocks need a compile. |
+| | `vci_delete` | Removes one mapping, or a whole workspace, from the project. Files on disk and project objects are left alone. |
 
 **Project-tree device folders** are fully supported: every tool that locates a PLC or device by
 name (or with none given) searches project-tree folders recursively, not just the ungrouped
