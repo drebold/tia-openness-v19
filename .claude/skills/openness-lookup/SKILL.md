@@ -27,7 +27,12 @@ also recognised. Override with `TIA_OPENNESS_API_DIR`.
 The full V19 manual is `TIAPortalOpenness_V19.pdf` in the repo root (not in git: it is Siemens'
 document). Never read that file directly, it is 1200 pages; go through `search_docs.py`.
 
-Without a PDF, the TIA installation's HTML help zip is the fallback:
+Each user supplies the PDF: download the Openness manual for V19 from Siemens and save it in the
+repo root. The first search extracts its text into `cache/` (also not in git), which takes a few
+seconds; later runs reuse it, and a new or changed PDF is picked up by itself.
+
+If the script prints a NOTE that the PDF is missing, tell the user and ask them to add it.
+Meanwhile the TIA installation's HTML help zip is the fallback:
 `C:\Program Files\Siemens\Automation\Portal V19\Help\en-US\TIAPortalOpennessenUS.zip`. With no `*.pdf` in the repo
 root (README.pdf is ignored), `search_docs.py --source pdf` searches that zip directly; one "page" is one help
 topic, titled by its first line. To search a PDF instead, put it in the repo root or set `TIA_OPENNESS_PDF`

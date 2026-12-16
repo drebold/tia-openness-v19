@@ -118,6 +118,11 @@ winget install Microsoft.DotNet.SDK.8 --accept-package-agreements --accept-sourc
 winget install Microsoft.DotNet.Framework.DeveloperPack_4 --accept-package-agreements --accept-source-agreements
 ```
 
+**Optional, for developing the server:** the `openness-lookup` skill (`.claude/skills/openness-lookup`)
+searches the Siemens Openness manual. The manual is not included in this repo. Download the V19 PDF
+from Siemens and save it in the repo root (git ignores `*.pdf` there). The skill also needs Python with
+PyMuPDF (`pip install pymupdf`). Without the PDF it falls back to the help files of the TIA installation.
+
 Verify before building:
 
 ```powershell

@@ -19,6 +19,7 @@ Results are ranked by how many distinct terms match, then by hit count.
 import argparse
 import bisect
 import glob
+import hashlib
 import json
 import os
 import re
@@ -116,11 +117,17 @@ def page_text(page):
     return text
 
 
+def cache_path(doc_path, suffix):
+    """Keyed on the file's content, not its mtime, so a committed cache still hits after a clone."""
+    with open(doc_path, "rb") as f:
+        digest = hashlib.sha1(f.read()).hexdigest()[:12]
+    return os.path.join(CACHE_DIR, re.sub(r"[^\w.]+", "_", f"{os.path.basename(doc_path)}.{digest}{suffix}"))
+
+
 def load_pdf_pages(pdf_path):
-    """Return list of (page_no, heading, text). Cached as JSON keyed on mtime."""
+    """Return list of (page_no, heading, text). Cached as JSON keyed on the file's content."""
     os.makedirs(CACHE_DIR, exist_ok=True)
-    key = f"{os.path.basename(pdf_path)}.{int(os.path.getmtime(pdf_path))}.json"
-    cache = os.path.join(CACHE_DIR, re.sub(r"[^\w.]+", "_", key))
+    cache = cache_path(pdf_path, ".json")
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
@@ -189,8 +196,7 @@ def load_index(pdf_path):
     """Section index: [level, title, page] in document order. Built from the PDF's
     bookmarks, else from numbered headings; cached next to the page text."""
     pages = load_pdf_pages(pdf_path)
-    key = f"{os.path.basename(pdf_path)}.{int(os.path.getmtime(pdf_path))}.toc.json"
-    cache = os.path.join(CACHE_DIR, re.sub(r"[^\w.]+", "_", key))
+    cache = cache_path(pdf_path, ".toc.json")
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
@@ -449,6 +455,11 @@ def main():
     if not paths and a.pdf == DEFAULT_PDF:
         z = find_help_zip()
         paths = [z] if z else []
+        if a.source in ("all", "pdf"):
+            print("NOTE: the V19 Openness manual PDF is not in the repo root. "
+                  + ("Using the TIA help zip instead, which may be less complete and has no section numbers." if z
+                     else "No TIA help zip was found either.")
+                  + " Tell the user; see SKILL.md.\n")
     if a.page:
         if len(paths) != 1:
             ap.error("--page needs exactly one PDF; pass it with --pdf")
