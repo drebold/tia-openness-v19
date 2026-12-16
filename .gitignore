@@ -2,3 +2,7 @@ bin/
 obj/
 .vs/
 .claude/settings.local.json
+
+# Siemens manual and the text extracted from it: not ours to publish
+*.pdf
+.claude/skills/openness-lookup/cache/

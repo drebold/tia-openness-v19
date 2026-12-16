@@ -17,14 +17,17 @@ remembered method may not exist. This repo targets **V19**.
 |---|---|---|
 | Openness DLLs (`Inspect-Openness.ps1`) | The installed public API, via reflection | Ground truth for what exists and its exact signature |
 | XML doc files next to the DLLs (`search_docs.py --source xml`) | One entry per public type/member, with a one-line summary | Complete list of members, searchable by meaning; summaries are terse |
-| Manual PDF(s) (`search_docs.py --source pdf`) | Siemens' Openness manual: concepts, code samples, restrictions | Best for *how* and *caveats*, but **only partly present** (see below) |
+| Manual PDF(s) (`search_docs.py --source pdf`) | Siemens' Openness manual: concepts, code samples, restrictions | Best for *how* and *caveats* |
 
 The DLL folder is found automatically: `C:\Program Files\Siemens\Automation\Portal V19\PublicAPI\V19`
 (V19 has no `net48` subfolder; the folder holds `Siemens.Engineering.dll`, `.Hmi.dll` and the matching `.xml`
 docs). V19 is preferred over any newer TIA Portal installed side by side; a `...\V*\net48` layout (V21+) is
 also recognised. Override with `TIA_OPENNESS_API_DIR`.
 
-The V19 Openness manual ships only as an HTML help zip, not a PDF:
+The full V19 manual is `TIAPortalOpenness_V19.pdf` in the repo root (not in git: it is Siemens'
+document). Never read that file directly, it is 1200 pages; go through `search_docs.py`.
+
+Without a PDF, the TIA installation's HTML help zip is the fallback:
 `C:\Program Files\Siemens\Automation\Portal V19\Help\en-US\TIAPortalOpennessenUS.zip`. With no `*.pdf` in the repo
 root (README.pdf is ignored), `search_docs.py --source pdf` searches that zip directly; one "page" is one help
 topic, titled by its first line. To search a PDF instead, put it in the repo root or set `TIA_OPENNESS_PDF`
@@ -43,7 +46,15 @@ Scripts are in `scripts/` next to this file. Run them from any folder.
    the object name, the verb (`Move`, `Copy`, `Rename`, `Import`, `Export`,
    `Compile`, `Download`), and synonyms (`Relocate`, `Transfer`, `Assign`).
 
-2. **Search the docs** (PDF and XML together):
+2. **Search the docs.** For a concept or how-to, start with the section index, the
+   cheapest step, and read only the section you need:
+   ```
+   python scripts/search_docs.py --toc "tag table"
+   python scripts/search_docs.py --section 5.6.17
+   ```
+   `--toc` matches section titles only and prints their page ranges; without a term
+   it lists just the main sections (5.1 to 5.27 cover the API). If no title
+   fits, search the full text (PDF and XML together):
    ```
    python scripts/search_docs.py "tag table" move
    python scripts/search_docs.py --source xml --names-only PlcTagComposition
@@ -66,8 +77,8 @@ Scripts are in `scripts/` next to this file. Run them from any folder.
 
    If you already know the type (`PlcBlock`, `PlcTag`, `DeviceItem`), skip
    straight to step 3's `-Type`, which is faster than searching for it.
-   For block, DB and UDT attributes, PDF section 1.2.23 "Setting attributes of
-   Blocks, DBs & UDTs" has a table of which attributes are readable and
+   For block, DB and UDT attributes, the manual section on setting attributes of
+   blocks, DBs and UDTs (`--toc attributes`) has a table of which attributes are readable and
    writable through the API.
 
 3. **Confirm in the DLLs**, which is required before saying "available":
@@ -96,7 +107,7 @@ Scripts are in `scripts/` next to this file. Run them from any folder.
    - Dynamic attributes and actions. `GetAttribute` / `SetAttribute` and
      `Invoke` reach things the typed API doesn't show, but their names exist
      only at runtime (`GetAttributeInfos()`, `GetInvocationInfos()`), so the DLL
-     can't prove them. PDF section 1.2.22 "Self-description support" covers
+     can't prove them. The manual's "Self-description support" section (`--toc self-description`) covers
      this. If the answer depends on one, say it needs a runtime check against
      an open project.
 
@@ -118,7 +129,7 @@ yes/no and the route, not a tour.
 **Evidence:**
 - DLL: `PlcTagComposition.Import(FileInfo path, ImportOptions options)` [Siemens.Engineering.Step7]
 - XML doc: "Simatic ML import of a Plc tag"
-- PDF: 4.2.4 "Importing an individual tag or constant into a PLC tag table" (in TOC, pages not in the loaded PDF)
+- PDF: section number, title and page, from `--toc` / `--section`
 
 **Caveats:** <what could go wrong, what isn't proven, e.g. block references after delete/re-create>
 

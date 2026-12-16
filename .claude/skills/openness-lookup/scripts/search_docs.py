@@ -9,12 +9,15 @@ Usage:
   python search_docs.py move tag table
   python search_docs.py --source xml PlcTagComposition
   python search_docs.py --source pdf --all-terms "tag table" import
+  python search_docs.py --toc "tag table"   # matching section titles and pages (no body text)
+  python search_docs.py --section 4.2.4     # print one whole section
   python search_docs.py --page 120          # print one PDF page in full
 
 Terms are case-insensitive substrings. Quote a phrase to search it as one term.
 Results are ranked by how many distinct terms match, then by hit count.
 """
 import argparse
+import bisect
 import glob
 import json
 import os
@@ -88,6 +91,31 @@ def find_help_zip():
     return max(preferred or zips, key=ver)
 
 
+def page_text(page):
+    """Page text with each numbered heading on one line. Some manuals print the number
+    and the title as two separate bold lines, which HEADING_RE can't see."""
+    text = page.get_text()
+    bold = []  # (size, top, text) of heading-sized bold lines
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            spans = [x for x in line["spans"] if x["text"].strip()]
+            if spans and "Bold" in spans[0]["font"] and spans[0]["size"] > 10.5:
+                bold.append((spans[0]["size"], line["bbox"][1], "".join(x["text"] for x in line["spans"]).strip()))
+    for i, (size, top, num) in enumerate(bold[:-1]):
+        if not (TOC_NUM_RE.match(num) and abs(bold[i + 1][1] - top) < 3):
+            continue
+        parts, y = [bold[i + 1][2]], bold[i + 1][1]
+        for size2, top2, more in bold[i + 2:]:  # a title wrapped onto further lines
+            if size2 != size or not 0 < top2 - y <= 16 or TOC_NUM_RE.match(more):
+                break
+            parts.append(more)
+            y = top2
+        pattern = r"\s+".join(re.escape(t) for t in [num] + " ".join(parts).split())
+        joined = f"{num} {' '.join(' '.join(parts).split())}"
+        text = re.sub(pattern, lambda _: joined, text, count=1)
+    return text
+
+
 def load_pdf_pages(pdf_path):
     """Return list of (page_no, heading, text). Cached as JSON keyed on mtime."""
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -108,7 +136,7 @@ def load_pdf_pages(pdf_path):
     doc = pymupdf.open(pdf_path)
     pages, heading = [], ""
     for i, page in enumerate(doc):
-        text = page.get_text()
+        text = page_text(page)
         lines = [l.strip() for l in text.splitlines()]
         # TOC pages print the section number and title on separate lines
         # ("1.11.4.1" / "Starting the 'PLC Tags' editor"); body pages print a
@@ -135,6 +163,149 @@ def load_pdf_pages(pdf_path):
     with open(cache, "w", encoding="utf-8") as f:
         json.dump(pages, f)
     return pages
+
+
+def in_chapter_order(heads):
+    """Drop numbers from running text that look like headings: keep the longest run of
+    entries whose chapter number never goes down."""
+    tails, ends, prev = [], [], []  # patience sorting: best chapter / entry per run length
+    for i, (_, title, _) in enumerate(heads):
+        chapter = int(title.split(".", 1)[0])
+        k = bisect.bisect_right(tails, chapter)
+        prev.append(ends[k - 1] if k else None)
+        if k == len(tails):
+            tails.append(chapter)
+            ends.append(i)
+        else:
+            tails[k], ends[k] = chapter, i
+    keep, i = [], ends[-1] if ends else None
+    while i is not None:
+        keep.append(heads[i])
+        i = prev[i]
+    return keep[::-1]
+
+
+def load_index(pdf_path):
+    """Section index: [level, title, page] in document order. Built from the PDF's
+    bookmarks, else from numbered headings; cached next to the page text."""
+    pages = load_pdf_pages(pdf_path)
+    key = f"{os.path.basename(pdf_path)}.{int(os.path.getmtime(pdf_path))}.toc.json"
+    cache = os.path.join(CACHE_DIR, re.sub(r"[^\w.]+", "_", key))
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as f:
+            return json.load(f)
+    index = []
+    if pdf_path.lower().endswith(".zip"):
+        index = [[1, title, no] for no, title, _ in pages]
+    else:
+        try:
+            import pymupdf
+        except ImportError:
+            import fitz as pymupdf
+        with pymupdf.open(pdf_path) as doc:
+            marks = [[lvl, " ".join(title.split()), max(page, 1)] for lvl, title, page in doc.get_toc()]
+        # Some PDFs bookmark every page with its chapter title: keep only the first of each.
+        seen = set()
+        marks = [m for m in marks if not (m[1] in seen or seen.add(m[1]))]
+        heads, seen = [], set()
+        for no, heading, text in pages:
+            if heading == "TOC":
+                continue
+            for line in text.splitlines():
+                m = HEADING_RE.match(line.strip())
+                title = f"{m.group(1)} {m.group(2)}" if m else None
+                if title and m.group(1) not in seen:  # first heading per number
+                    seen.add(m.group(1))
+                    heads.append([m.group(1).count("."), title, no])
+        heads = in_chapter_order(heads)
+        # Whichever is more detailed wins.
+        index = heads if len(heads) > len(marks) else marks
+    with open(cache, "w", encoding="utf-8") as f:
+        json.dump(index, f)
+    return index
+
+
+def section_end(index, i):
+    """(last page, next entry or None): a section runs to the next heading at its level or above."""
+    for entry in index[i + 1:]:
+        if entry[0] <= index[i][0]:
+            return max(entry[2], index[i][2]), entry
+    return None, None
+
+
+def index_line(path, index, i, multi):
+    _, title, first = index[i]
+    last, _ = section_end(index, i)
+    span = f"p.{first}" if last == first else f"p.{first}-{last or 'end'}"
+    return f"{os.path.basename(path) + ' ' if multi else ''}{span:<12} {title}"
+
+
+def index_matches(paths, terms, all_terms):
+    out = []
+    for p in paths:
+        index = load_index(p)
+        for i, (_, title, _) in enumerate(index):
+            d, total = score(title, terms)
+            if d and (not all_terms or d == len(terms)):
+                out.append((d, total, index_line(p, index, i, len(paths) > 1)))
+    out.sort(key=lambda m: (-m[0], -m[1]))
+    return [m[2] for m in out]
+
+
+def heading_offset(text, title):
+    """Where the heading's own line starts in a page's text, or None."""
+    num = title.split(" ", 1)[0]
+    want = " ".join(title.split()).lower()
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        clean = " ".join(line.split()).lower()
+        if clean and (clean == want or (TOC_NUM_RE.match(num) and (clean == num or clean.startswith(num + " ")))):
+            return pos
+        pos += len(line)
+    return None
+
+
+def print_section(paths, wanted, max_chars):
+    """wanted is a section number ('4.2.4') or part of a title. Returns an exit code."""
+    low = wanted.lower()
+    exact, partial = [], []
+    for p in paths:
+        index = load_index(p)
+        for i, (_, title, _) in enumerate(index):
+            t = title.lower()
+            if t == low or t.startswith(low + " "):
+                exact.append((p, index, i))
+            elif low in t:
+                partial.append((p, index, i))
+    found = exact or partial
+    if len(found) != 1:
+        print(f"{len(found)} sections match '{wanted}'" + (":" if found else "; try --toc <term>"))
+        for p, index, i in found[:30]:
+            print("   ", index_line(p, index, i, len(paths) > 1))
+        return 1
+    path, index, i = found[0]
+    pages = load_pdf_pages(path)
+    _, title, first = index[i]
+    last, nxt = section_end(index, i)
+    last = last or len(pages)
+    parts = []
+    for no in range(first, last + 1):
+        text = pages[no - 1][2]
+        start, end = 0, len(text)
+        if no == first:
+            start = heading_offset(text, title) or 0
+        if nxt and no == nxt[2]:
+            cut = heading_offset(text[start:], nxt[1])
+            if cut is not None:
+                end = start + cut
+        if text[start:end].strip():
+            parts.append(f"--- p.{no} ---\n{text[start:end].rstrip()}")
+    body = "\n".join(parts)
+    print(f"[{index_line(path, index, i, len(paths) > 1)}]")
+    print(body[:max_chars])
+    if len(body) > max_chars:
+        print(f"\n... cut at {max_chars} of {len(body)} characters. Open a subsection, use --page, or raise --max-chars.")
+    return 0
 
 
 def snippets(text, terms, width=110, limit=3):
@@ -190,32 +361,10 @@ def search_pdf(paths, terms, all_terms, limit):
             pages.append((os.path.basename(p), no, heading, text))
     body = [pg for pg in pages if pg[2] != "TOC"]
 
-    # Section numbers that actually have body text in one of the PDFs.
-    present = set()
-    for _, _, _, text in body:
-        for line in text.splitlines():
-            m = HEADING_RE.match(line.strip())
-            if m:
-                present.add(m.group(1))
-
-    sections, seen = [], set()
-    for _, _, heading, text in pages:
-        if heading != "TOC":
-            continue
-        for line in text.splitlines():
-            if line in seen:
-                continue
-            d, _ = score(line, terms)
-            if d and (not all_terms or d == len(terms)):
-                seen.add(line)
-                sections.append((d, line))
-    sections.sort(key=lambda s: -s[0])
-    print(f"## PDF table of contents: {len(sections)} matching sections")
-    print("   ('NOT IN PDF' = listed in the TOC but its pages are not in the loaded PDFs)")
-    for _, line in sections[:limit]:
-        num = line.split(" ", 1)[0]
-        flag = "" if num in present else "   <-- NOT IN PDF"
-        print(f"    {line}{flag}")
+    sections = index_matches(paths, terms, all_terms)
+    print(f"## PDF section index: {len(sections)} matching titles (showing {min(limit, len(sections))}); read one with --section")
+    for line in sections[:limit]:
+        print("   ", line)
     print()
 
     hits = []
@@ -224,7 +373,8 @@ def search_pdf(paths, terms, all_terms, limit):
         if distinct == 0 or (all_terms and distinct < len(terms)):
             continue
         hits.append((distinct, total, fname, no, heading, text))
-    hits.sort(key=lambda h: (-h[0], -h[1], h[2], h[3]))
+    # Pages whose section title carries a term come first among equal matches.
+    hits.sort(key=lambda h: (-h[0], -score(h[4], terms)[0], -h[1], h[2], h[3]))
     print(f"## PDF body: {len(hits)} matching pages (showing {min(limit, len(hits))})")
     for distinct, total, fname, no, heading, text in hits[:limit]:
         where = f"p.{no}" if len(paths) == 1 else f"{fname} p.{no}"
@@ -283,6 +433,9 @@ def main():
     ap.add_argument("--names-only", action="store_true", help="xml: match member names only, not summaries")
     ap.add_argument("--word", action="store_true", help="match at word/CamelCase starts only ('move' won't hit 'Remove')")
     ap.add_argument("--limit", type=int, default=15)
+    ap.add_argument("--toc", action="store_true", help="only list section titles matching the terms (no terms: the x.y overview)")
+    ap.add_argument("--section", help="print one section, by number or part of its title, and exit")
+    ap.add_argument("--max-chars", type=int, default=20000, help="cap for --section output")
     ap.add_argument("--pdf", default=os.environ.get("TIA_OPENNESS_PDF", DEFAULT_PDF))
     ap.add_argument("--api-dir", default=None)
     ap.add_argument("--page", type=int, help="print one PDF page in full and exit")
@@ -302,6 +455,25 @@ def main():
         pages = load_pdf_pages(paths[0])
         no, heading, text = pages[a.page - 1]
         print(f"[p.{no}] {heading}\n{text}")
+        return
+    if a.section:
+        if not paths:
+            ap.error("no PDF found")
+        sys.exit(print_section(paths, a.section, a.max_chars))
+    if a.toc:
+        if not paths:
+            ap.error("no PDF found")
+        if a.terms:
+            lines = index_matches(paths, [t.lower() for t in a.terms], a.all_terms)
+            limit = max(a.limit, 40)
+        else:
+            lines, limit = [], None
+            for p in paths:
+                index = load_index(p)
+                lines += [index_line(p, index, i, len(paths) > 1) for i, e in enumerate(index) if e[0] <= 1]
+        print(f"## {len(lines)} sections")
+        for line in lines[:limit]:
+            print("   ", line)
         return
     if not a.terms:
         ap.error("give at least one search term")
